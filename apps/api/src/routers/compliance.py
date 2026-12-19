@@ -110,11 +110,19 @@ def update_compliance_requirement(
     return _transform_requirement(updated, document_id)
 
 
-def run_compliance_check(document_id: str) -> dict[str, str]:
+def run_compliance_check(document_id: str) -> dict[str, object]:
+    """Re-evaluate the tender against the current company profile (e.g. after editing it)."""
+    from ..services.compliance.engine import evaluate_and_store
+
     document = document_repository.get_document(document_id, DEFAULT_TENANT_ID)
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
-    return {"status": "check_triggered", "document_id": document_id}
+    if not document.chunk_count and not document_repository.list_document_chunks(document_id):
+        raise HTTPException(
+            status_code=409, detail="The document has not been indexed yet. Wait for processing to finish."
+        )
+    evaluate_and_store(document_id, DEFAULT_TENANT_ID)
+    return get_compliance_score(document_id)
 
 
 COMPLIANCE_ROUTES = [

@@ -204,33 +204,15 @@ def _compute_report(checks: list[RuleCheck], entities: dict[str, str | None]) ->
   }
 
 
-def process_embedding_complete(event_payload: dict[str, Any]) -> None:
-  event_id = str(event_payload.get("event_id", ""))
-  payload = event_payload.get("payload", event_payload)
-  document_id = str(payload.get("document_id", ""))
-  tenant_id = str(payload.get("tenant_id", DEFAULT_TENANT_ID))
+def evaluate_and_store(
+  document_id: str,
+  tenant_id: str,
+  event_id: str = "",
+) -> tuple[float, str, dict[str, Any]]:
+  """Evaluate a document against the company profile and store requirements + report.
 
-  if not document_id:
-    raise RuntimeError("embedding_complete event missing document_id")
-
-  document = document_repository.get_document(document_id, tenant_id)
-  if document is None:
-    return
-
-  if document.status == "compliance_completed":
-    return
-
-  if not document_repository.update_document_status_if_current(
-    document_id,
-    tenant_id,
-    "embedding_complete",
-    "compliance_processing",
-  ):
-    latest = document_repository.get_document(document_id, tenant_id)
-    if latest is None or latest.status in {"compliance_completed", "compliance_processing"}:
-      return
-    _ = document_repository.update_document_status(document_id, tenant_id, "compliance_processing")
-
+  Used by the pipeline worker and by the on-demand "re-run check" API endpoint.
+  """
   chunks = document_repository.list_document_chunks(document_id)
   full_text = "\n\n".join(str(chunk.get("content", "")) for chunk in chunks if str(chunk.get("content", "")).strip())
 
@@ -289,6 +271,38 @@ def process_embedding_complete(event_payload: dict[str, Any]) -> None:
     },
   )
 
+  return eligibility_score, recommendation, report
+
+
+def process_embedding_complete(event_payload: dict[str, Any]) -> None:
+  event_id = str(event_payload.get("event_id", ""))
+  payload = event_payload.get("payload", event_payload)
+  document_id = str(payload.get("document_id", ""))
+  tenant_id = str(payload.get("tenant_id", DEFAULT_TENANT_ID))
+
+  if not document_id:
+    raise RuntimeError("embedding_complete event missing document_id")
+
+  document = document_repository.get_document(document_id, tenant_id)
+  if document is None:
+    return
+
+  if document.status == "compliance_completed":
+    return
+
+  if not document_repository.update_document_status_if_current(
+    document_id,
+    tenant_id,
+    "embedding_complete",
+    "compliance_processing",
+  ):
+    latest = document_repository.get_document(document_id, tenant_id)
+    if latest is None or latest.status in {"compliance_completed", "compliance_processing"}:
+      return
+    _ = document_repository.update_document_status(document_id, tenant_id, "compliance_processing")
+
+  eligibility_score, recommendation, report = evaluate_and_store(document_id, tenant_id, event_id)
+
   _ = document_repository.update_document_status(document_id, tenant_id, "compliance_completed")
 
   metadata = document.metadata if isinstance(document.metadata, dict) else {}
@@ -312,7 +326,7 @@ def process_embedding_complete(event_payload: dict[str, Any]) -> None:
       "budget": budget_entry.get("value"),
       "deadline": deadline_entry.get("value"),
       "category": category_entry.get("value"),
-      "document_link": f"{web_base_url}/documents/{document_id}/compliance",
+      "document_link": f"{web_base_url}/dashboard/tenders/{document_id}/qualification",
       "report": report,
     },
   )
