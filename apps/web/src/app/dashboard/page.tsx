@@ -1,76 +1,29 @@
+"use client";
+
+import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import Link from "next/link";
-import type { Tender } from "@/types";
+import { Spinner } from "@/components/ui/spinner";
+import { ErrorState } from "@/components/ui/states";
+import { useApi } from "@/hooks/use-api";
+import { useTenders } from "@/hooks/use-tender";
+import { getSystemHealth } from "@/lib/api/system";
+import { isProcessing } from "@/lib/api/normalize";
+import { getStatusLabel, getStatusVariant } from "@/lib/utils";
 
-const mockTenders: Tender[] = [
-  {
-    id: "1",
-    filename: "RFP-2024-001_IT_Services.pdf",
-    status: "completed",
-    created_at: "2024-04-15T10:30:00Z",
-    updated_at: "2024-04-15T14:22:00Z",
-    page_count: 45,
-    file_size: 2500000,
-  },
-  {
-    id: "2", 
-    filename: "RFP-2024-002_Facility_Management.pdf",
-    status: "qualified",
-    created_at: "2024-04-18T09:15:00Z",
-    updated_at: "2024-04-19T11:45:00Z",
-    page_count: 32,
-    file_size: 1800000,
-  },
-  {
-    id: "3",
-    filename: "RFP-2024-003_Consulting_Services.pdf",
-    status: "reading",
-    created_at: "2024-04-20T08:00:00Z",
-    updated_at: "2024-04-20T08:05:00Z",
-    page_count: 28,
-    file_size: 1500000,
-  },
-  {
-    id: "4",
-    filename: "EU_Tender_2024_Logistics.pdf",
-    status: "failed",
-    created_at: "2024-04-10T13:20:00Z",
-    updated_at: "2024-04-10T15:30:00Z",
-    page_count: 67,
-    file_size: 3200000,
-  },
-  {
-    id: "5",
-    filename: "Qatar_Airport_Services_2024.pdf",
-    status: "generating",
-    created_at: "2024-04-21T10:00:00Z",
-    updated_at: "2024-04-21T10:15:00Z",
-    page_count: 52,
-    file_size: 2800000,
-  },
-];
+export default function DashboardPage() {
+  const { tenders, loading, error, refresh } = useTenders();
+  const { data: health, loading: healthLoading } = useApi(getSystemHealth, []);
+  const activeCount = tenders.filter(isProcessing).length;
+  const healthLabel = healthLoading
+    ? "Checking..."
+    : health?.status === "healthy"
+      ? "All Systems Operational"
+      : "Degraded - see Activity";
 
-export default async function DashboardPage() {
-  const tenders = mockTenders;
-  const healthStatus = "healthy";
-
-  const completedCount = tenders.filter(t => t.status === "completed").length;
-  const failedCount = tenders.filter(t => t.status === "failed").length;
-  const activeCount = tenders.filter(t => !["completed", "failed"].includes(t.status)).length;
-
-  const getStatusVariant = (status: string) => {
-    switch (status) {
-      case "completed": return "success";
-      case "failed": return "error";
-      case "qualified": return "success";
-      case "reading": return "info";
-      case "indexing": return "info";
-      case "qualifying": return "warning";
-      case "generating": return "warning";
-      default: return "default";
-    }
-  };
+  if (error) {
+    return <ErrorState message={error.message} retry={() => void refresh()} />;
+  }
 
   return (
     <div className="space-y-8">
@@ -92,7 +45,7 @@ export default async function DashboardPage() {
               </div>
               <div>
                 <p className="text-[10px] uppercase tracking-wider font-bold text-[#737686]">Total Tenders</p>
-                <p className="text-2xl font-bold text-[#131B2E]">{tenders.length}</p>
+                <p className="text-2xl font-bold text-[#131B2E]">{loading ? "-" : tenders.length}</p>
               </div>
             </div>
           </CardContent>
@@ -108,7 +61,7 @@ export default async function DashboardPage() {
               </div>
               <div>
                 <p className="text-[10px] uppercase tracking-wider font-bold text-[#737686]">System Status</p>
-                <p className="text-lg font-bold text-[#131B2E]">{healthStatus === "healthy" ? "All Systems Operational" : "Checking..."}</p>
+                <p className="text-lg font-bold text-[#131B2E]">{healthLabel}</p>
               </div>
             </div>
           </CardContent>
@@ -140,6 +93,14 @@ export default async function DashboardPage() {
             </div>
           </div>
           <div className="p-6 space-y-4">
+            {loading && (
+              <div className="flex justify-center py-6">
+                <Spinner />
+              </div>
+            )}
+            {!loading && tenders.length === 0 && (
+              <p className="text-sm text-[#434655]">No tenders yet. Upload one to get started.</p>
+            )}
             {tenders.slice(0, 4).map((tender) => (
               <Link 
                 key={tender.id} 
@@ -154,11 +115,12 @@ export default async function DashboardPage() {
                   </div>
                   <div>
                     <p className="text-sm font-bold text-[#131B2E]">{tender.filename}</p>
-                    <p className="text-xs text-[#434655]">{tender.page_count || 0} pages</p>
+                    <p className="text-xs text-[#434655]">{tender.metadata?.submission_date ? `Deadline: ${tender.metadata.submission_date}` : "Deadline not detected"}</p>
                   </div>
                 </div>
                 <Badge variant={getStatusVariant(tender.status)}>
-                  {tender.status}
+                  {isProcessing(tender) && <Spinner size="sm" className="mr-1" />}
+                  {getStatusLabel(tender.status)}
                 </Badge>
               </Link>
             ))}
@@ -197,15 +159,15 @@ export default async function DashboardPage() {
             </Link>
 
             <Link
-              href="/dashboard/company/credentials"
+              href="/dashboard/activity"
               className="flex items-center gap-4 p-4 rounded-xl border border-[#C3C6D7]/20 hover:bg-[#F2F3FF] transition-colors"
             >
               <svg className="w-6 h-6 text-[#434655]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
               <div>
-                <p className="font-bold text-[#131B2E]">Manage Credentials</p>
-                <p className="text-sm text-[#434655]">Upload certifications and compliance docs</p>
+                <p className="font-bold text-[#131B2E]">System Status</p>
+                <p className="text-sm text-[#434655]">Check the AI pipeline and services</p>
               </div>
             </Link>
           </div>

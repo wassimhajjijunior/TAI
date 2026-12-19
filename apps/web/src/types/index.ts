@@ -7,6 +7,9 @@ export interface Tender {
   page_count?: number;
   file_size?: number;
   metadata?: TenderMetadata;
+  /** Exact pipeline status from the backend, e.g. "nlp_processing". */
+  raw_status?: string;
+  chunk_count?: number;
 }
 
 export type TenderStatus = 
@@ -25,6 +28,12 @@ export interface TenderMetadata {
   reference_number?: string;
   submission_date?: string;
   risk_rating?: 'low' | 'moderate' | 'high';
+  budget?: string;
+  country?: string;
+  category?: string;
+  language?: string;
+  /** Source text each extracted field was found in, keyed by field name. */
+  evidence?: Record<string, string>;
 }
 
 export interface ComplianceRequirement {
@@ -84,15 +93,24 @@ export interface Export {
 }
 
 export interface CompanyProfile {
-  id: string;
   name: string;
   description?: string;
   website?: string;
   contact_email?: string;
   contact_phone?: string;
   address?: string;
-  created_at: string;
-  updated_at: string;
+  /** Used by the qualification check, e.g. "ISO 9001, ISO 27001". */
+  certifications?: string;
+  /** Years of experience, e.g. "12". */
+  experience?: string;
+  /** e.g. "150M MAD". */
+  annual_revenue?: string;
+  /** Number of technical staff, e.g. "25". */
+  team_size?: string;
+  /** Main activity sectors, used when drafting responses. */
+  sectors?: string;
+  /** Notable past projects / references. */
+  references?: string;
 }
 
 export interface Annex {

@@ -1,5 +1,4 @@
 import { getApiBaseUrl } from "@/lib/utils";
-import type { PaginatedResponse, APIError } from "@/types";
 
 interface FetchOptions extends RequestInit {
   params?: Record<string, string | number | undefined>;
@@ -7,13 +6,26 @@ interface FetchOptions extends RequestInit {
 
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    const error: APIError = await response.json().catch(() => ({
-      detail: `HTTP ${response.status}: ${response.statusText}`,
-      status_code: response.status,
-    }));
-    throw new Error(error.detail);
+    const body: { detail?: unknown } = await response.json().catch(() => ({}));
+    const detail = body.detail;
+    let message = `HTTP ${response.status}: ${response.statusText}`;
+    if (typeof detail === 'string') {
+      message = detail;
+    } else if (Array.isArray(detail)) {
+      // FastAPI validation errors: [{ loc, msg, ... }]
+      message = detail.map((item) => (item && typeof item === 'object' && 'msg' in item ? String(item.msg) : String(item))).join('; ');
+    }
+    throw new Error(message);
   }
   return response.json();
+}
+
+async function send(input: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch {
+    throw new Error('Cannot reach the API. Is the backend running?');
+  }
 }
 
 function buildUrl(path: string, params?: Record<string, string | number | undefined>): string {
@@ -30,7 +42,7 @@ function buildUrl(path: string, params?: Record<string, string | number | undefi
 
 export const api = {
   async get<T>(path: string, params?: Record<string, string | number | undefined>): Promise<T> {
-    const response = await fetch(buildUrl(path, params), {
+    const response = await send(buildUrl(path, params), {
       method: 'GET',
       headers: { 'Content-Type': 'application/json' },
     });
@@ -38,7 +50,7 @@ export const api = {
   },
 
   async post<T>(path: string, body?: unknown): Promise<T> {
-    const response = await fetch(buildUrl(path), {
+    const response = await send(buildUrl(path), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
@@ -47,7 +59,7 @@ export const api = {
   },
 
   async put<T>(path: string, body: unknown): Promise<T> {
-    const response = await fetch(buildUrl(path), {
+    const response = await send(buildUrl(path), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -56,14 +68,14 @@ export const api = {
   },
 
   async delete<T>(path: string): Promise<T> {
-    const response = await fetch(buildUrl(path), {
+    const response = await send(buildUrl(path), {
       method: 'DELETE',
     });
     return handleResponse<T>(response);
   },
 
   async upload<T>(path: string, formData: FormData): Promise<T> {
-    const response = await fetch(buildUrl(path), {
+    const response = await send(buildUrl(path), {
       method: 'POST',
       body: formData,
     });

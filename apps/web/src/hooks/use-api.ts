@@ -46,38 +46,3 @@ export function useApi<T>(
 
   return { data, loading, error, refetch: fetchData };
 }
-
-export function useTenderStatus(tenderId: string, initialStatus: string) {
-  const [status, setStatus] = useState(initialStatus);
-  const [progress, setProgress] = useState(0);
-
-  useEffect(() => {
-    if (["completed", "failed"].includes(status)) return;
-
-    const interval = setInterval(async () => {
-      try {
-        const { getTender } = await import("@/lib/api/tenders");
-        const tender = await getTender(tenderId);
-        setStatus(tender.status);
-        
-        const progressMap: Record<string, number> = {
-          uploaded: 10,
-          reading: 30,
-          indexing: 50,
-          qualifying: 70,
-          qualified: 85,
-          generating: 95,
-          completed: 100,
-          failed: 0,
-        };
-        setProgress(progressMap[tender.status] || 0);
-      } catch (err) {
-        console.error("Failed to poll tender status:", err);
-      }
-    }, 3000);
-
-    return () => clearInterval(interval);
-  }, [tenderId, status]);
-
-  return { status, progress };
-}

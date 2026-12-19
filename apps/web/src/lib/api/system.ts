@@ -1,16 +1,9 @@
 import { api } from './client';
-import type { SystemHealth, ActivityLog, PaginatedResponse } from '@/types';
+import { toSystemHealth } from './normalize';
+import type { SystemHealth } from '@/types';
 
 export async function getSystemHealth(): Promise<SystemHealth> {
-  return api.get<SystemHealth>('/system/health');
-}
-
-export async function getActivityLogs(params?: {
-  page?: number;
-  page_size?: number;
-  tender_id?: string;
-}): Promise<PaginatedResponse<ActivityLog>> {
-  return api.get<PaginatedResponse<ActivityLog>>('/system/activity', params);
+  return toSystemHealth(await api.get<unknown>('/system/health'));
 }
 
 export async function getMessagingTopology(): Promise<{

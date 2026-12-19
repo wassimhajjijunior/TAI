@@ -13,8 +13,6 @@ const navItems = [
 
 const bottomNavItems = [
   { href: "/dashboard/company/profile", label: "Company Profile", icon: "business" },
-  { href: "/dashboard/company/credentials", label: "Credentials", icon: "badge" },
-  { href: "#", label: "Help Center", icon: "help_outline" },
 ];
 
 function NavIcon({ name }: { name: string }) {

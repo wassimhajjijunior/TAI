@@ -1,122 +1,153 @@
 "use client";
 
-import { useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { Spinner } from "@/components/ui/spinner";
+import { ErrorState } from "@/components/ui/states";
+import { useConfirm } from "@/hooks/use-confirm";
+import {
+  deleteDraftResponse,
+  generateDraftResponse,
+  getDraftResponses,
+  updateDraftResponse,
+} from "@/lib/api/responses";
+import { createExport, getExportDownloadUrl } from "@/lib/api/exports";
 import { formatDateTime } from "@/lib/utils";
 import type { DraftResponse } from "@/types";
 
-const mockResponses: DraftResponse[] = [
-  {
-    id: "1",
-    tender_id: "1777415229182",
-    filename: "New_Tender_1777415229182_Response_v3.docx",
-    content: `EXECUTIVE SUMMARY
-
-We are pleased to submit our comprehensive proposal for the IT Infrastructure & Managed Services tender. Our solution leverages 15+ years of experience delivering enterprise-grade IT services to government and private sector clients.
-
-KEY STRENGTHS:
-- 99.9% SLA compliance across all managed services
-- ISO 27001 certified security operations
-- 24/7 NOC and SOC support
-- Local presence with 150+ certified engineers
-
-OUR APPROACH:
-We propose a phased implementation strategy ensuring zero disruption to existing operations while modernizing your IT infrastructure...`,
-    version: 3,
-    created_at: "2024-04-15T14:00:00Z",
-    updated_at: "2024-04-15T16:30:00Z",
-    edited_by: "john.doe@company.com",
-  },
-  {
-    id: "2",
-    tender_id: "1777415229182",
-    filename: "New_Tender_1777415229182_Response_v2.docx",
-    content: `EXECUTIVE SUMMARY (Version 2)
-
-Enhanced proposal with updated pricing structure and expanded service catalog based on clarification meeting dated April 14, 2024.
-
-CHANGES FROM V1:
-- Added disaster recovery site in secondary region
-- Extended warranty period from 3 to 5 years
-- Included complimentary training program for 50 staff
-- Revised pricing with 12% discount for 3-year commitment...`,
-    version: 2,
-    created_at: "2024-04-15T11:00:00Z",
-    updated_at: "2024-04-15T12:15:00Z",
-  },
-  {
-    id: "3",
-    tender_id: "1777415229182",
-    filename: "New_Tender_1777415229182_Response_v1.docx",
-    content: `INITIAL DRAFT
-
-First draft of response document. Requires review by legal and technical teams.
-
-Sections to complete:
-- Section 3.2: Technical architecture diagrams
-- Section 5.1: Pricing breakdown
-- Section 7: Case studies and references
-- Appendix B: Staff CVs...`,
-    version: 1,
-    created_at: "2024-04-15T10:30:00Z",
-    updated_at: "2024-04-15T10:45:00Z",
-  },
-];
+/** Numbers drafts oldest = v1 so the list reads like a version history. */
+function withVersions(drafts: DraftResponse[]): DraftResponse[] {
+  const total = drafts.length;
+  return drafts.map((draft, index) => ({
+    ...draft,
+    version: total - index,
+    filename: `Draft v${total - index}`,
+  }));
+}
 
 export default function ResponsePage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const [responses, setResponses] = useState<DraftResponse[]>(mockResponses);
-  const [selectedResponse, setSelectedResponse] = useState<DraftResponse>(mockResponses[0]);
+  const { id } = use(params);
+  const { confirm, ConfirmDialog } = useConfirm();
+  const [responses, setResponses] = useState<DraftResponse[]>([]);
+  const [selectedResponse, setSelectedResponse] = useState<DraftResponse | null>(null);
+  const [editContent, setEditContent] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [editContent, setEditContent] = useState(mockResponses[0].content);
+
+  const select = (draft: DraftResponse | null) => {
+    setSelectedResponse(draft);
+    setEditContent(draft?.content ?? "");
+  };
+
+  const load = useCallback(async () => {
+    try {
+      const drafts = withVersions(await getDraftResponses(id));
+      setResponses(drafts);
+      select(drafts[0] ?? null);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load drafts");
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const isDirty = selectedResponse !== null && editContent !== selectedResponse.content;
 
   const handleGenerate = async () => {
     setGenerating(true);
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    const newResponse: DraftResponse = {
-      id: (Date.now()).toString(),
-      tender_id: "1777415229182",
-      filename: `New_Tender_1777415229182_Response_v${responses.length + 1}.docx`,
-      content: `AI-Generated Response Draft\n\nThis is a mock response generated for demonstration purposes.\n\nThe full response would include:\n- Executive summary\n- Technical approach\n- Implementation timeline\n- Pricing structure\n- Team qualifications\n- Case studies`,
-      version: responses.length + 1,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-    setResponses([newResponse, ...responses]);
-    setSelectedResponse(newResponse);
-    setEditContent(newResponse.content);
-    setGenerating(false);
+    setActionError(null);
+    try {
+      const created = await generateDraftResponse(id);
+      const drafts = withVersions([created, ...responses]);
+      setResponses(drafts);
+      select(drafts[0]);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Generation failed");
+    } finally {
+      setGenerating(false);
+    }
   };
 
   const handleSave = async () => {
+    if (!selectedResponse) return;
     setSaving(true);
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    setResponses(prev =>
-      prev.map(r => r.id === selectedResponse.id ? { ...r, content: editContent, updated_at: new Date().toISOString() } : r)
-    );
-    setSaving(false);
+    setActionError(null);
+    try {
+      const saved = await updateDraftResponse(id, selectedResponse.id, editContent);
+      const updated = { ...selectedResponse, content: saved.content, updated_at: saved.updated_at };
+      setResponses((current) => current.map((r) => (r.id === updated.id ? updated : r)));
+      select(updated);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to save");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExport = async () => {
+    if (!selectedResponse) return;
+    setExporting(true);
+    setActionError(null);
+    try {
+      if (isDirty) await handleSave();
+      const created = await createExport(id, selectedResponse.id);
+      window.location.href = getExportDownloadUrl(created.id);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Export failed");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleDelete = async (responseId: string) => {
+    const ok = await confirm({
+      title: "Delete draft",
+      message: "Delete this draft and its exports? This cannot be undone.",
+      confirmLabel: "Delete",
+      variant: "destructive",
+    });
+    if (!ok) return;
     setDeleting(responseId);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const newResponses = responses.filter(r => r.id !== responseId);
-    setResponses(newResponses);
-    if (selectedResponse?.id === responseId) {
-      setSelectedResponse(newResponses[0] || null);
-      setEditContent(newResponses[0]?.content || "");
+    setActionError(null);
+    try {
+      await deleteDraftResponse(id, responseId);
+      const remaining = withVersions(responses.filter((r) => r.id !== responseId));
+      setResponses(remaining);
+      if (selectedResponse?.id === responseId) select(remaining[0] ?? null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to delete draft");
+    } finally {
+      setDeleting(null);
     }
-    setDeleting(null);
   };
+
+  if (loading) {
+    return (
+      <div className="flex justify-center py-12">
+        <Spinner size="lg" />
+      </div>
+    );
+  }
+  if (loadError) {
+    return <ErrorState message={loadError} retry={() => void load()} />;
+  }
 
   return (
     <div className="space-y-6">
@@ -125,13 +156,13 @@ export default function ResponsePage({
           <h1 className="text-2xl font-extrabold font-headline tracking-tight text-[#131B2E]">
             Draft Responses
           </h1>
-          <p className="text-[#434655] mt-1">Manage and edit AI-generated tender responses</p>
+          <p className="text-[#434655] mt-1">AI drafts grounded in the tender, ready to edit and export</p>
         </div>
-        <Button variant="primary" onClick={handleGenerate} disabled={generating}>
+        <Button variant="primary" onClick={() => void handleGenerate()} disabled={generating}>
           {generating ? (
             <>
               <Spinner size="sm" className="mr-2" />
-              Generating...
+              Generating (up to a minute)...
             </>
           ) : (
             <>
@@ -143,6 +174,11 @@ export default function ResponsePage({
           )}
         </Button>
       </div>
+
+      {ConfirmDialog}
+      {actionError && (
+        <div className="p-4 bg-[#FFDAD6] text-[#BA1A1A] rounded-xl text-sm">{actionError}</div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-1">
@@ -177,13 +213,12 @@ export default function ResponsePage({
                   <div className="flex items-start justify-between">
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold text-[#131B2E] truncate">{response.filename}</p>
-                      <p className="text-xs text-[#737686]">Version {response.version}</p>
                       <p className="text-xs text-[#737686] mt-1">{formatDateTime(response.updated_at)}</p>
                     </div>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleDelete(response.id);
+                        void handleDelete(response.id);
                       }}
                       className="p-1 text-[#737686] hover:text-[#BA1A1A] transition-colors"
                       disabled={deleting === response.id}
@@ -211,10 +246,22 @@ export default function ResponsePage({
                 <div>
                   <h2 className="font-headline text-lg font-bold text-[#131B2E]">{selectedResponse.filename}</h2>
                   <p className="text-sm text-[#737686]">
-                    Version {selectedResponse.version} - Last edited {formatDateTime(selectedResponse.updated_at)}
+                    Last edited {formatDateTime(selectedResponse.updated_at)}
+                    {isDirty && <span className="text-[#B45309] font-semibold"> · Unsaved changes</span>}
                   </p>
                 </div>
-                <Button variant="primary" onClick={handleSave} disabled={saving}>
+                <div className="flex gap-2">
+                <Button variant="secondary" onClick={() => void handleExport()} disabled={exporting || saving}>
+                  {exporting ? (
+                    <>
+                      <Spinner size="sm" className="mr-2" />
+                      Exporting...
+                    </>
+                  ) : (
+                    "Download DOCX"
+                  )}
+                </Button>
+                <Button variant="primary" onClick={() => void handleSave()} disabled={saving || !isDirty}>
                   {saving ? (
                     <>
                       <Spinner size="sm" className="mr-2" />
@@ -229,6 +276,7 @@ export default function ResponsePage({
                     </>
                   )}
                 </Button>
+                </div>
               </div>
               <Textarea
                 value={editContent}
@@ -237,7 +285,10 @@ export default function ResponsePage({
                 placeholder="Response content will appear here..."
               />
               <p className="text-xs text-[#737686]">
-                Edit the response content above. Click Save Changes when finished.
+                Review and edit the draft before submitting. Citations like [Excerpt 3] point to the tender passages the AI used.{" "}
+                <Link href={`/dashboard/tenders/${id}/exports`} className="text-[#004AC6] hover:underline">
+                  See all exports
+                </Link>
               </p>
             </CardContent>
           ) : (
