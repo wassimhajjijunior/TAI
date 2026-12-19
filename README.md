@@ -362,7 +362,7 @@ docker compose up --build -d
 
 The compose file runs the API and all 8 pipeline workers (OCR, NLP, embedding, compliance, notification, RAG, LLM, export). They share one storage volume.
 
-> Supabase is not in the compose file. Containers reach a local Supabase CLI instance at `host.docker.internal:54321` by default. For a hosted project, create a root `.env` with `DOCKER_SUPABASE_URL=https://<project>.supabase.co`.
+> Supabase is not in the compose file: set `SUPABASE_URL` in `apps/api/.env` to a hosted project or a local Supabase CLI instance. A `localhost` URL is rewritten to `host.docker.internal` inside the containers.
 
 ### Option 2 — Local development
 ```bash

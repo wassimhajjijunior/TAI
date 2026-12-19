@@ -2,10 +2,9 @@
 #
 #   docker compose up --build
 #
-# Supabase runs outside this file (Supabase CLI locally, or a hosted project).
-# Containers can't reach the host through 127.0.0.1, so SUPABASE_URL below defaults
-# to the local Supabase CLI port on the host. For a hosted project, set
-# DOCKER_SUPABASE_URL=https://<project>.supabase.co in a root .env file.
+# Supabase runs outside this file (a hosted project, or Supabase CLI locally).
+# SUPABASE_URL comes from apps/api/.env. A localhost URL is rewritten to
+# host.docker.internal inside the containers (RUNNING_IN_DOCKER=1).
 
 x-python-service: &python-service
   build:
@@ -16,7 +15,7 @@ x-python-service: &python-service
   env_file:
     - ./apps/api/.env
   environment: &python-env
-    SUPABASE_URL: ${DOCKER_SUPABASE_URL:-http://host.docker.internal:54321}
+    RUNNING_IN_DOCKER: "1"
     RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672/%2F
     REDIS_URL: redis://redis:6379/0
     API_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
