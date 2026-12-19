@@ -4,6 +4,7 @@ import logging
 import os
 from typing import Any
 
+from ...core.retry import with_retry
 from ...core.env import load_local_env_if_present
 
 
@@ -189,11 +190,14 @@ def generate_response(
     SystemMessage, HumanMessage = _load_langchain_messages()
     
     try:
-        response = chat_model.invoke(
-            [
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=user_prompt),
-            ]
+        response = with_retry(
+            lambda: chat_model.invoke(
+                [
+                    SystemMessage(content=system_prompt),
+                    HumanMessage(content=user_prompt),
+                ]
+            ),
+            what="Groq response generation",
         )
         raw_content = getattr(response, "content", "")
         if isinstance(raw_content, str):

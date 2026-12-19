@@ -6,11 +6,11 @@
 # SUPABASE_URL comes from apps/api/.env. A localhost URL is rewritten to
 # host.docker.internal inside the containers (RUNNING_IN_DOCKER=1).
 
+# The api service builds the image; the workers reuse it (building it once
+# per service in parallel makes the builds collide).
 x-python-service: &python-service
-  build:
-    context: ./apps/api
-    dockerfile: Dockerfile
   image: p2m-api:local
+  pull_policy: never
   restart: unless-stopped
   env_file:
     - ./apps/api/.env
@@ -59,6 +59,10 @@ services:
 
   api:
     <<: *python-service
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    pull_policy: build
     container_name: p2m-api
     ports:
       - "8100:8100"

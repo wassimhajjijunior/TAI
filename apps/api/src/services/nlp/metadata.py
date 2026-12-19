@@ -5,6 +5,7 @@ from datetime import datetime
 from importlib import import_module
 from collections.abc import Mapping
 
+from ...core.retry import with_retry
 from ...core.env import load_local_env_if_present
 from .constants import FRENCH_MONTHS, LANGCHAIN_GROQ_DEFAULT_MODEL, METADATA_TOP_CHUNKS, TASK_KEYWORDS
 from .models import Candidate, TextChunk
@@ -92,10 +93,14 @@ def _invoke_groq_json(system_prompt: str, payload: Mapping[str, object], max_tok
       temperature=0.0,
       max_tokens=max_tokens,
     )
-    response = llm.invoke([
-      SystemMessage(content=system_prompt),
-      HumanMessage(content=json.dumps(dict(payload), ensure_ascii=False)),
-    ])
+    response = with_retry(
+      lambda: llm.invoke([
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=json.dumps(dict(payload), ensure_ascii=False)),
+      ]),
+      what="Groq metadata extraction",
+      attempts=3,
+    )
     content = _message_content_to_text(getattr(response, "content", ""))
     return extract_json_object(content)
   except Exception:

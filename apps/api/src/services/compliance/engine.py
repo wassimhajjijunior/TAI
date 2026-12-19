@@ -301,7 +301,11 @@ def process_embedding_complete(event_payload: dict[str, Any]) -> None:
       return
     _ = document_repository.update_document_status(document_id, tenant_id, "compliance_processing")
 
-  eligibility_score, recommendation, report = evaluate_and_store(document_id, tenant_id, event_id)
+  try:
+    eligibility_score, recommendation, report = evaluate_and_store(document_id, tenant_id, event_id)
+  except Exception:
+    _ = document_repository.update_document_status(document_id, tenant_id, "compliance_failed")
+    raise
 
   _ = document_repository.update_document_status(document_id, tenant_id, "compliance_completed")
 
