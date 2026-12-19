@@ -206,7 +206,7 @@ P2M-TAI/
 │   ├── supabase/migrations/          # 0001–0013 SQL migrations
 │   └── docker/                       # messaging + local supabase compose
 ├── docs/                             # architecture, roadmap, devops, testing
-├── docker-compose.app.yml
+├── docker-compose.yml                # full stack: API, 8 workers, web, RabbitMQ, Redis
 └── README.md
 ```
 
@@ -349,7 +349,9 @@ WS     /api/v1/live/documents                   Live document status stream
 
 ### Option 1 — Docker (full stack)
 ```bash
-docker compose -f docker-compose.app.yml up --build -d
+# 1. Start Supabase (local CLI: `supabase start`, or use a hosted project)
+# 2. Fill apps/api/.env from apps/api/.env.example
+docker compose up --build -d
 ```
 | Service | URL |
 |---------|-----|
@@ -358,7 +360,9 @@ docker compose -f docker-compose.app.yml up --build -d
 | API docs | http://localhost:8100/docs |
 | RabbitMQ UI | http://localhost:15672 (admin/admin) |
 
-> Workers are not part of the default compose file; start them separately for full pipeline processing.
+The compose file runs the API and all 8 pipeline workers (OCR, NLP, embedding, compliance, notification, RAG, LLM, export). They share one storage volume.
+
+> Supabase is not in the compose file. Containers reach a local Supabase CLI instance at `host.docker.internal:54321` by default. For a hosted project, create a root `.env` with `DOCKER_SUPABASE_URL=https://<project>.supabase.co`.
 
 ### Option 2 — Local development
 ```bash
@@ -367,6 +371,10 @@ cd apps/api
 python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn src.app:app --reload --port 8100
+
+# Pipeline workers (one terminal each, from apps/api)
+python -m src.services.ocr.run_worker        # also: nlp, embedding, compliance,
+                                             # notification, rag, llm, export
 
 # Frontend (new terminal)
 cd apps/web

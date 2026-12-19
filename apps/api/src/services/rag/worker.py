@@ -18,10 +18,8 @@ logger = logging.getLogger(__name__)
 
 
 def _load_embedding_client():
-    from importlib import import_module
+    from ..embedding.hf_client import request_embeddings
 
-    hf_client_module = import_module("apps.api.src.services.embedding.hf_client")
-    request_embeddings = getattr(hf_client_module, "request_embeddings")
     return request_embeddings
 
 

@@ -1,4 +1,3 @@
-from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -9,11 +8,8 @@ from ...core.rabbitmq import consume, publish_event
 
     
 def _load_ocr_helpers() -> tuple[Any, Any, Any]:
-  client_module = import_module("apps.api.src.services.ocr.client")
-  serializer_module = import_module("apps.api.src.services.ocr.serializer")
-  create_mistral_client = getattr(client_module, "create_mistral_client")
-  build_ocr_artifact = getattr(serializer_module, "build_ocr_artifact")
-  extract_markdown_text = getattr(serializer_module, "extract_markdown_text")
+  from .client import create_mistral_client
+  from .serializer import build_ocr_artifact, extract_markdown_text
   return create_mistral_client, build_ocr_artifact, extract_markdown_text
 
 

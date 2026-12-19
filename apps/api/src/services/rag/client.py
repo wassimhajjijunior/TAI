@@ -175,11 +175,8 @@ def retrieve_context_for_query(
     if query_embedding is not None:
         resolved_query_embedding = query_embedding
     elif embedding_client is None:
-        # Lazy import to match Track A pattern
-        from importlib import import_module
+        from ..embedding.hf_client import request_embeddings
 
-        embedding_module = import_module("apps.api.src.services.embedding.hf_client")
-        request_embeddings = getattr(embedding_module, "request_embeddings")
         embeddings = request_embeddings([query])
         resolved_query_embedding = embeddings[0]
     else:

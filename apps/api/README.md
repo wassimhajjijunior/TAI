@@ -4,10 +4,13 @@ This folder is the backend service split by feature ownership.
 
 ## Run locally
 
-Use the Python 3.11 environment from repo root:
+From `apps/api`, with a Python 3.11 virtual environment:
 
 ```bash
-.venv311/Scripts/python -m uvicorn apps.api.src.main:app --reload --port 8100
+uvicorn src.app:app --reload --port 8100
+
+# Pipeline workers, one per terminal:
+python -m src.services.ocr.run_worker   # nlp, embedding, compliance, notification, rag, llm, export
 ```
 
 Health check:
