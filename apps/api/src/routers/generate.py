@@ -1,5 +1,6 @@
-from fastapi import HTTPException
 from typing import cast
+
+from fastapi import HTTPException
 
 from ..services.ingestion.constants import DEFAULT_TENANT_ID
 
@@ -57,7 +58,7 @@ def generate_response(
         return process_generation_manual(
             document_id=document_id,
             tenant_id=tenant_id,
-            query=query or "Generate a comprehensive tender response",
+            query=query,
             sections=sections,
         )
     except RuntimeError as error:

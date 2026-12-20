@@ -41,6 +41,10 @@ export interface ComplianceRequirement {
   tender_id: string;
   clause: string;
   requirement: string;
+  /** administrative | technical | financial | experience | legal | other */
+  category: string;
+  /** Missing it eliminates the bid. */
+  mandatory: boolean;
   status: 'met' | 'unmet' | 'review';
   evidence?: string;
   created_at: string;

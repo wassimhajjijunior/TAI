@@ -125,9 +125,14 @@ function QualificationSummary({ tenderId }: { tenderId: string }) {
               <span className="font-bold text-[#131B2E]">{score.total_requirements}</span> requirements met
             </p>
           </div>
-          <Link href={`/dashboard/tenders/${tenderId}/qualification`}>
-            <Button variant="secondary" size="sm">See checklist</Button>
-          </Link>
+          <div className="flex flex-col gap-2">
+            <Link href={`/dashboard/tenders/${tenderId}/qualification`}>
+              <Button variant="secondary" size="sm" className="w-full">See checklist</Button>
+            </Link>
+            <Link href={`/dashboard/tenders/${tenderId}/response`}>
+              <Button variant="primary" size="sm" className="w-full">Draft response</Button>
+            </Link>
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -200,7 +205,7 @@ export default function TenderOverviewPage({ params }: { params: Promise<{ id: s
 
       {tender.raw_status === "generation_failed" && (
         <div className="p-4 bg-[#FFF4E5] text-[#B45309] rounded-xl text-sm">
-          The automatic draft could not be generated. You can generate one from the Response tab.
+          The last draft could not be generated. Try again from the Response tab.
         </div>
       )}
 

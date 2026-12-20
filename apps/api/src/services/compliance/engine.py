@@ -1,25 +1,22 @@
+import logging
 import os
 import re
-from dataclasses import dataclass
 from typing import Any
 
 from ...core import document_repository
+from ...core.company_profile import format_company_profile
 from ...core.pipeline_events import EVENT_COMPLIANCE_COMPLETED, build_event
 from ...core.rabbitmq import publish_event
+from .requirements_ai import (
+  ExtractedRequirement,
+  extract_requirements,
+  score_requirements,
+)
 
-
+logger = logging.getLogger(__name__)
 
 DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001"
-
-
-@dataclass(frozen=True)
-class RuleCheck:
-  code: str
-  requirement: str
-  weight: float
-  met: bool
-  confidence: float
-  actual: str
+STATUS_TO_MET: dict[str, bool | None] = {"met": True, "unmet": False, "unknown": None}
 
 
 def _extract_entities(full_text: str) -> dict[str, str | None]:
@@ -45,162 +42,28 @@ def _extract_entities(full_text: str) -> dict[str, str | None]:
   }
 
 
-def _extract_revenue_mad(profile: dict[str, object]) -> float:
-  revenue_raw = str(profile.get("annual_revenue", profile.get("Annual Revenue", "0")))
-  digits = re.sub(r"[^\d.]", "", revenue_raw.replace(",", ""))
-  if not digits:
-    return 0.0
-  try:
-    value = float(digits)
-  except Exception:
-    return 0.0
-
-  normalized = revenue_raw.lower()
-  if "b" in normalized and "billion" in normalized:
-    return value * 1_000_000_000
-  if "m" in normalized or "million" in normalized:
-    return value * 1_000_000
-  return value
-
-
-def _extract_years_experience(profile: dict[str, object]) -> float:
-  raw = str(profile.get("experience", profile.get("Experience", "0")))
-  match = re.search(r"\d+(?:\.\d+)?", raw)
-  if not match:
-    return 0.0
-  try:
-    return float(match.group(0))
-  except Exception:
-    return 0.0
-
-
-def _extract_team_size(profile: dict[str, object]) -> int:
-  raw = str(profile.get("team_size", profile.get("Team Size", "0")))
-  match = re.search(r"\d+", raw)
-  if not match:
-    return 0
-  try:
-    return int(match.group(0))
-  except Exception:
-    return 0
-
-
-def _extract_certifications(profile: dict[str, object]) -> str:
-  certs = profile.get("certifications", profile.get("Certifications", ""))
-  if isinstance(certs, list):
-    return " ".join(str(item) for item in certs)
-  return str(certs)
-
-
-def _evaluate_rules(profile: dict[str, object], entities: dict[str, str | None]) -> list[RuleCheck]:
-  certifications = _extract_certifications(profile).lower()
-  years_experience = _extract_years_experience(profile)
-  revenue_mad = _extract_revenue_mad(profile)
-  team_size = _extract_team_size(profile)
-  document_has_budget = entities.get("budget") is not None
-
-  checks = [
-    RuleCheck(
-      code="iso_9001",
-      requirement="ISO 9001 certification present",
-      weight=0.30,
-      met="iso 9001" in certifications,
-      confidence=0.95 if "iso 9001" in certifications else 0.8,
-      actual=certifications,
-    ),
-    RuleCheck(
-      code="experience_gt_10",
-      requirement="Experience greater than 10 years",
-      weight=0.25,
-      met=years_experience >= 10,
-      confidence=0.92,
-      actual=f"{years_experience} years",
-    ),
-    RuleCheck(
-      code="revenue_gt_100m_mad",
-      requirement="Annual revenue greater than 100M MAD",
-      weight=0.25,
-      met=revenue_mad >= 100_000_000,
-      confidence=0.9,
-      actual=f"{revenue_mad:.0f} MAD",
-    ),
-    RuleCheck(
-      code="technical_team",
-      requirement="Technical team has at least 5 members",
-      weight=0.20,
-      met=team_size >= 5,
-      confidence=0.88,
-      actual=f"{team_size} members",
-    ),
-  ]
-
-  if not document_has_budget:
-    checks.append(
-      RuleCheck(
-        code="doc_budget_detected",
-        requirement="Tender budget is detectable in document",
-        weight=0.05,
-        met=False,
-        confidence=0.7,
-        actual="missing",
-      )
-    )
-
-  return checks
-
-
-def _compute_report(checks: list[RuleCheck], entities: dict[str, str | None]) -> dict[str, Any]:
-  if not checks:
-    return {
-      "eligibility_score": 0.0,
-      "recommendation": "not_eligible",
-      "requirements_met": [],
-      "requirements_not_met": [],
-      "warnings": ["No requirements evaluated"],
-      "entities": entities,
-    }
-
-  total_weight = sum(check.weight for check in checks)
-  achieved_weight = sum(check.weight for check in checks if check.met)
-  score = round((achieved_weight / total_weight) * 100, 2) if total_weight > 0 else 0.0
-
-  met_items = [
-    {
-      "code": check.code,
-      "requirement": check.requirement,
-      "weight": check.weight,
-      "met": check.met,
-      "confidence": check.confidence,
-      "actual": check.actual,
-    }
-    for check in checks if check.met
-  ]
-  not_met_items = [
-    {
-      "code": check.code,
-      "requirement": check.requirement,
-      "weight": check.weight,
-      "met": check.met,
-      "confidence": check.confidence,
-      "actual": check.actual,
-    }
-    for check in checks if not check.met
-  ]
-
-  warnings: list[str] = []
-  for key in ["reference", "deadline", "budget", "organization", "location", "duration", "category", "contact"]:
-    if entities.get(key) is None:
-      warnings.append(f"Missing entity: {key}")
-
-  recommendation = "eligible" if score >= 70 else "review_required" if score >= 50 else "not_eligible"
-
+def _requirement_row(requirement: ExtractedRequirement) -> dict[str, object]:
+  source = requirement.clause or (f"Excerpt {requirement.excerpt}" if requirement.excerpt is not None else "")
   return {
-    "eligibility_score": score,
-    "recommendation": recommendation,
-    "requirements_met": met_items,
-    "requirements_not_met": not_met_items,
-    "warnings": warnings,
-    "entities": entities,
+    "requirement_text": requirement.text,
+    "requirement_code": source or None,
+    "category": requirement.category,
+    "weight": 2.0 if requirement.mandatory else 1.0,
+    "met": STATUS_TO_MET[requirement.status],
+    "confidence": None,
+    "actual_value": requirement.reason or None,
+  }
+
+
+def _report_item(requirement: ExtractedRequirement) -> dict[str, object]:
+  return {
+    "requirement": requirement.text,
+    "category": requirement.category,
+    "clause": requirement.clause,
+    "excerpt": requirement.excerpt,
+    "mandatory": requirement.mandatory,
+    "status": requirement.status,
+    "reason": requirement.reason,
   }
 
 
@@ -208,61 +71,50 @@ def evaluate_and_store(
   document_id: str,
   tenant_id: str,
   event_id: str = "",
-) -> tuple[float, str, dict[str, Any]]:
-  """Evaluate a document against the company profile and store requirements + report.
+) -> tuple[float | None, str, dict[str, Any]]:
+  """Extract the tender's requirements, check them against the company profile, and store both.
 
-  Used by the pipeline worker and by the on-demand "re-run check" API endpoint.
+  Used by the pipeline worker and by the on-demand "re-run check" API endpoint. When the LLM
+  is unavailable the report says so and the pipeline continues, so the user can re-run later.
   """
   chunks = document_repository.list_document_chunks(document_id)
   full_text = "\n\n".join(str(chunk.get("content", "")) for chunk in chunks if str(chunk.get("content", "")).strip())
 
   profile_row = document_repository.get_company_profile(tenant_id)
   profile = profile_row["profile"] if profile_row else {}
+  profile_text = format_company_profile(profile)
 
   entities = _extract_entities(full_text)
-  checks = _evaluate_rules(profile, entities)
-  report = _compute_report(checks, entities)
-  requirements_met = report.get("requirements_met")
-  requirements_not_met = report.get("requirements_not_met")
+  warnings: list[str] = []
+  if not profile_text:
+    warnings.append("Your company profile is empty: fill it in, then re-run the check to get a GO / NO-GO.")
 
-  met_list = requirements_met if isinstance(requirements_met, list) else []
-  not_met_list = requirements_not_met if isinstance(requirements_not_met, list) else []
+  try:
+    requirements = extract_requirements(chunks, profile_text)
+  except Exception as error:
+    logger.exception("Requirement extraction failed for document_id=%s", document_id)
+    requirements = []
+    warnings.append(f"AI requirement extraction is unavailable right now ({type(error).__name__}). Re-run the check later.")
 
-  requirements_payload: list[dict[str, object]] = []
-  for item in [*met_list, *not_met_list]:
-    if not isinstance(item, dict):
-      continue
-    requirement_text = item.get("requirement")
-    requirement_code = item.get("code")
-    weight = item.get("weight")
-    met = item.get("met")
-    confidence = item.get("confidence")
-    actual = item.get("actual")
-    requirements_payload.append(
-      {
-        "requirement_text": str(requirement_text) if requirement_text is not None else "",
-        "requirement_code": str(requirement_code) if requirement_code is not None else None,
-        "category": "compliance",
-        "weight": float(weight) if isinstance(weight, (int, float)) else None,
-        "met": bool(met) if isinstance(met, bool) else None,
-        "confidence": float(confidence) if isinstance(confidence, (int, float)) else None,
-        "actual_value": str(actual) if actual is not None else None,
-      }
-    )
+  score, recommendation = score_requirements(requirements)
+  if not requirements:
+    recommendation = "review_required"
 
-  document_repository.replace_requirements(document_id, requirements_payload)
-  eligibility_score_raw = report.get("eligibility_score", 0.0)
-  if isinstance(eligibility_score_raw, (int, float)):
-    eligibility_score = float(eligibility_score_raw)
-  else:
-    eligibility_score = 0.0
+  report: dict[str, Any] = {
+    "eligibility_score": score,
+    "recommendation": recommendation,
+    "requirements_met": [_report_item(r) for r in requirements if r.status == "met"],
+    "requirements_not_met": [_report_item(r) for r in requirements if r.status == "unmet"],
+    "requirements_to_confirm": [_report_item(r) for r in requirements if r.status == "unknown"],
+    "warnings": warnings,
+    "entities": entities,
+    "method": "llm",
+  }
 
-  recommendation_raw = report.get("recommendation", "review_required")
-  recommendation = str(recommendation_raw)
-
+  document_repository.replace_requirements(document_id, [_requirement_row(r) for r in requirements])
   _ = document_repository.upsert_compliance_report(
     document_id=document_id,
-    eligibility_score=eligibility_score,
+    eligibility_score=score,
     recommendation=recommendation,
     report={
       **report,
@@ -271,7 +123,38 @@ def evaluate_and_store(
     },
   )
 
-  return eligibility_score, recommendation, report
+  return score, recommendation, report
+
+
+def rescore_from_stored_requirements(document_id: str) -> None:
+  """Recompute score and recommendation after the user overrides a requirement status."""
+  report_row = document_repository.get_compliance_report(document_id)
+  if report_row is None:
+    return
+  rows = document_repository.list_requirements(document_id)
+  met_to_status = {True: "met", False: "unmet"}
+  requirements = [
+    ExtractedRequirement(
+      text=str(row.get("requirement_text") or ""),
+      category=str(row.get("category") or "other"),
+      clause=str(row.get("requirement_code") or ""),
+      excerpt=None,
+      mandatory=isinstance(row.get("weight"), (int, float)) and float(row["weight"]) >= 2,
+      status=met_to_status.get(row.get("met"), "unknown"),
+      reason=str(row.get("actual_value") or ""),
+    )
+    for row in rows
+  ]
+  score, recommendation = score_requirements(requirements)
+  if not requirements:
+    recommendation = "review_required"
+  stored_report = report_row["report"] if isinstance(report_row["report"], dict) else {}
+  _ = document_repository.upsert_compliance_report(
+    document_id=document_id,
+    eligibility_score=score,
+    recommendation=recommendation,
+    report={**stored_report, "eligibility_score": score, "recommendation": recommendation, "user_reviewed": True},
+  )
 
 
 def process_embedding_complete(event_payload: dict[str, Any]) -> None:

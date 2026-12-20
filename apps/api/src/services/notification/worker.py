@@ -22,11 +22,16 @@ def _required_env(name: str) -> str:
   return value
 
 
+def _field(payload: dict[str, Any], key: str) -> str:
+  value = payload.get(key)
+  return html.escape("N/A" if value is None or value == "" else str(value))
+
+
 def _build_email_html(payload: dict[str, Any]) -> str:
-  score = html.escape(str(payload.get("eligibility_score", "N/A")))
-  budget = html.escape(str(payload.get("budget", "N/A")))
-  deadline = html.escape(str(payload.get("deadline", "N/A")))
-  category = html.escape(str(payload.get("category", "N/A")))
+  score = _field(payload, "eligibility_score")
+  budget = _field(payload, "budget")
+  deadline = _field(payload, "deadline")
+  category = _field(payload, "category")
   filename = html.escape(str(payload.get("document_filename", "Tender document")))
 
   link_raw = str(payload.get("document_link", "")).strip()

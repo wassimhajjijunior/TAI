@@ -1,11 +1,11 @@
 """RAG worker for processing generation requests via RabbitMQ."""
 
 import logging
+import os
 from typing import Any
 
 from ...core import document_repository
 from ...core.pipeline_events import (
-    EVENT_COMPLIANCE_COMPLETED,
     EVENT_LLM_GENERATION,
     QUEUE_RAG,
     build_event,
@@ -13,8 +13,12 @@ from ...core.pipeline_events import (
 from ...core.rabbitmq import consume, publish_event
 from .client import retrieve_context_for_query
 
-
 logger = logging.getLogger(__name__)
+
+
+def auto_generate_enabled() -> bool:
+    """Drafts are generated on demand from the UI unless AUTO_GENERATE_DRAFT=true (saves LLM quota)."""
+    return os.getenv("AUTO_GENERATE_DRAFT", "false").strip().lower() in {"1", "true", "yes"}
 
 
 def _load_embedding_client():
@@ -38,6 +42,10 @@ def process_rag_request(event_payload: dict[str, Any]) -> dict[str, object]:
 
     if not document_id:
         raise RuntimeError("compliance_completed event missing document_id")
+
+    if not auto_generate_enabled():
+        logger.info("Auto draft generation disabled; skipping document_id=%s", document_id)
+        return {"status": "skipped", "reason": "Auto draft generation is disabled"}
 
     if not tenant_id:
         raise RuntimeError("compliance_completed event missing tenant_id")

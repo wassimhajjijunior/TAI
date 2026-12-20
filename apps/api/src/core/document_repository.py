@@ -631,7 +631,7 @@ def upsert_company_profile(
 
 def upsert_compliance_report(
     document_id: str,
-    eligibility_score: float,
+    eligibility_score: float | None,
     recommendation: str,
     report: dict[str, object],
 ) -> ComplianceReportRecord:

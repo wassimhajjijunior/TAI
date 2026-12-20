@@ -1,5 +1,6 @@
-from fastapi import HTTPException
 from typing import Mapping
+
+from fastapi import HTTPException
 
 from ..core import document_repository
 
@@ -12,6 +13,7 @@ COMPLIANCE_ENDPOINTS = [
 
 
 DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001"
+RECOMMENDATION_TO_GO_NO_GO = {"eligible": "go", "not_eligible": "no-go", "review_required": "review"}
 
 
 def _transform_requirement(
@@ -19,6 +21,7 @@ def _transform_requirement(
     document_id: str,
 ) -> dict[str, object]:
     met = record.get("met")
+    weight = record.get("weight")
     if met is True:
         status = "met"
     elif met is False:
@@ -30,8 +33,10 @@ def _transform_requirement(
         "tender_id": document_id,
         "clause": record.get("requirement_code", "") or "",
         "requirement": record.get("requirement_text", ""),
+        "category": record.get("category") or "other",
+        "mandatory": weight >= 2 if isinstance(weight, (int, float)) else False,
         "status": status,
-        "evidence": record.get("actual_value", ""),
+        "evidence": record.get("actual_value", "") or "",
         "created_at": "",
     }
 
@@ -72,21 +77,14 @@ def get_compliance_score(document_id: str) -> dict[str, object]:
     met = sum(1 for r in requirements if r.get("met") is True)
     total = len(requirements)
     score = report["eligibility_score"] if report else None
-    if score is not None:
-        if score >= 80:
-            go_no_go = "go"
-        elif score >= 50:
-            go_no_go = "review"
-        else:
-            go_no_go = "no-go"
-    else:
-        go_no_go = "review"
+    recommendation = report["recommendation"] if report else None
+    go_no_go = RECOMMENDATION_TO_GO_NO_GO.get(str(recommendation), "review")
     return {
         "id": document_id,
         "eligibility_score": score,
         "total_requirements": total,
         "met_requirements": met,
-        "recommendation": report["recommendation"] if report else None,
+        "recommendation": recommendation,
         "go_no_go": go_no_go,
     }
 
@@ -107,6 +105,9 @@ def update_compliance_requirement(
     )
     if updated is None:
         raise HTTPException(status_code=404, detail="Requirement not found")
+    from ..services.compliance.engine import rescore_from_stored_requirements
+
+    rescore_from_stored_requirements(document_id)
     return _transform_requirement(updated, document_id)
 
 

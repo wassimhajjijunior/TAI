@@ -47,7 +47,7 @@ const STATUS_MAP: Record<string, TenderStatus> = {
   compliance_processing: "qualifying",
   compliance_completed: "qualified",
   generation_ready: "qualified",
-  // The automatic draft failed, but the analysis itself is usable.
+  // The draft failed, but the analysis itself is usable.
   generation_failed: "qualified",
   generating: "generating",
   generation_complete: "completed",
@@ -63,9 +63,8 @@ export function mapStatus(raw: string | undefined | null): TenderStatus {
 
 /** True while the backend is still working on the tender (worth polling). */
 export function isProcessing(tender: Pick<Tender, "status" | "raw_status">): boolean {
-  if (tender.status === "completed" || tender.status === "failed") return false;
-  if (tender.raw_status === "generation_failed") return false;
-  return true;
+  // "qualified" is a resting state: drafts are generated on demand from the Response tab.
+  return !["qualified", "completed", "failed"].includes(tender.status);
 }
 
 export function stageProgress(status: TenderStatus): number {
@@ -133,6 +132,8 @@ export function toRequirement(dto: unknown, tenderId: string): ComplianceRequire
     tender_id: tenderId,
     clause: str(d.clause) ?? "",
     requirement: str(d.requirement) ?? "",
+    category: str(d.category) ?? "other",
+    mandatory: d.mandatory === true,
     status: status === "met" || status === "unmet" ? status : "review",
     evidence: str(d.evidence),
     created_at: str(d.created_at) ?? "",

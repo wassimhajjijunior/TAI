@@ -66,10 +66,9 @@ export default function QualificationPage({
     setUpdating(requirementId);
     setActionError(null);
     try {
-      const updated = await updateRequirementStatus(id, requirementId, status);
-      setRequirements((current) =>
-        current.map((req) => (req.id === requirementId ? { ...req, status: updated.status } : req))
-      );
+      await updateRequirementStatus(id, requirementId, status);
+      // The backend recomputes the score and GO / NO-GO after each override.
+      await load();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to update requirement");
     } finally {
@@ -87,6 +86,9 @@ export default function QualificationPage({
   if (error) {
     return <ErrorState message={error} retry={() => void load()} />;
   }
+
+  const unmetCount = requirements.filter((req) => req.status === "unmet").length;
+  const toConfirmCount = requirements.filter((req) => req.status === "review").length;
 
   const getStatusVariant = (status: string) => {
     switch (status) {
@@ -141,7 +143,7 @@ export default function QualificationPage({
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <Card>
             <CardContent className="p-4 text-center">
-              <p className="text-3xl font-bold text-[#131B2E]">{score.eligibility_score != null ? Math.round(score.eligibility_score) : "—"}%</p>
+              <p className="text-3xl font-bold text-[#131B2E]">{score.eligibility_score != null ? `${Math.round(score.eligibility_score)}%` : "—"}</p>
               <p className="text-[10px] uppercase tracking-wider font-bold text-[#737686] mt-1">Compliance Score</p>
             </CardContent>
           </Card>
@@ -153,8 +155,10 @@ export default function QualificationPage({
           </Card>
           <Card>
             <CardContent className="p-4 text-center">
-              <p className="text-3xl font-bold text-[#BA1A1A]">{score.total_requirements - score.met_requirements}</p>
-              <p className="text-[10px] uppercase tracking-wider font-bold text-[#737686] mt-1">Unmet</p>
+              <p className="text-3xl font-bold text-[#BA1A1A]">{unmetCount}</p>
+              <p className="text-[10px] uppercase tracking-wider font-bold text-[#737686] mt-1">
+                Unmet · {toConfirmCount} to confirm
+              </p>
             </CardContent>
           </Card>
           <Card>
@@ -175,7 +179,8 @@ export default function QualificationPage({
         <div className="divide-y divide-[#C3C6D7]/20">
           {requirements.length === 0 ? (
             <div className="p-6 text-center text-[#434655]">
-              No requirements yet. They appear once the tender has been processed, or run the check now.
+              No requirements yet. They appear once the tender has been analysed. If the analysis
+              is finished, run the check again.
             </div>
           ) : (
             requirements.map((req) => (
@@ -184,13 +189,17 @@ export default function QualificationPage({
                   <div className="flex-1">
                     <div className="flex items-center gap-2 mb-1">
                       <Badge variant={getStatusVariant(req.status)}>
-                        {req.status}
+                        {req.status === "review" ? "to confirm" : req.status}
                       </Badge>
+                      {req.mandatory && <Badge variant="error">mandatory</Badge>}
+                      <span className="text-[10px] uppercase tracking-wider font-bold text-[#737686]">
+                        {req.category}
+                      </span>
                     </div>
-                    <p className="text-sm font-semibold text-[#131B2E] mb-1">{req.clause}</p>
-                    <p className="text-sm text-[#434655]">{req.requirement}</p>
+                    <p className="text-sm font-semibold text-[#131B2E]">{req.requirement}</p>
+                    {req.clause && <p className="text-xs text-[#737686] mt-1">Source: {req.clause}</p>}
                     {req.evidence && (
-                      <p className="text-xs text-[#737686] mt-2 italic">Evidence: {req.evidence}</p>
+                      <p className="text-xs text-[#434655] mt-2 italic">Why: {req.evidence}</p>
                     )}
                   </div>
                   <div className="flex gap-2">
@@ -216,7 +225,7 @@ export default function QualificationPage({
                       onClick={() => handleStatusUpdate(req.id, "review")}
                       disabled={updating === req.id}
                     >
-                      Review
+                      To confirm
                     </Button>
                   </div>
                 </div>
@@ -229,7 +238,7 @@ export default function QualificationPage({
       {warnings.length > 0 && (
         <Card>
           <CardContent>
-            <h2 className="font-headline text-lg font-bold text-[#131B2E] mb-2">Information not found in the tender</h2>
+            <h2 className="font-headline text-lg font-bold text-[#131B2E] mb-2">Notes</h2>
             <ul className="list-disc pl-5 space-y-1">
               {warnings.map((warning) => (
                 <li key={warning} className="text-sm text-[#434655]">
