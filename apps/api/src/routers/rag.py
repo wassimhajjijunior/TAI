@@ -20,8 +20,10 @@ RAG_ENDPOINTS = [
 def rag_query(
     payload: dict[str, object], tenant_id: str | None = None
 ) -> dict[str, object]:
-    from ..services.embedding.client import request_embeddings
-    from ..services.rag.client import search_similar_chunks
+    from ..services.rag.question_retrieval import (
+        document_language,
+        retrieve_for_question,
+    )
 
     document_id = str(payload.get("document_id", ""))
     query = str(payload.get("query", ""))
@@ -46,13 +48,11 @@ def rag_query(
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    query_embeddings = request_embeddings([query])
-    query_embedding = query_embeddings[0]
-
-    chunks = search_similar_chunks(
+    chunks = retrieve_for_question(
         document_id=document_id,
-        query_embedding=query_embedding,
+        question=query,
         top_k=top_k,
+        language=document_language(document.metadata),
     )
 
     answer = "No relevant information found in the document for this query."
@@ -66,8 +66,9 @@ def rag_query(
         context = "\n\n---\n\n".join(context_parts)
 
         try:
+            from langchain_core.messages import HumanMessage, SystemMessage
+
             from ..services.llm.client import _load_langchain_groq_chat_model
-            from langchain_core.messages import SystemMessage, HumanMessage
 
             chat_model = _load_langchain_groq_chat_model(
                 model=groq_model(),
