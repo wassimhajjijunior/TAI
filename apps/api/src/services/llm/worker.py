@@ -5,6 +5,7 @@ from typing import Any, cast
 
 from ...core import document_repository
 from ...core.company_profile import format_company_profile
+from ...core.llm_config import groq_model
 from ...core.file_storage import save_response_artifact
 from ...core.pipeline_events import (
     EVENT_GENERATION_COMPLETE,
@@ -88,7 +89,7 @@ def process_llm_generation(event_payload: dict[str, Any]) -> None:
             context=context,
             sections=sections,
             temperature=DRAFT_TEMPERATURE,
-            max_tokens=4096,
+            max_tokens=5000,
             company_info=_company_profile_text(tenant_id),
         )
 
@@ -97,7 +98,7 @@ def process_llm_generation(event_payload: dict[str, Any]) -> None:
             "citations": citations,
             "chunks_used": len(chunks),
             "language": language,
-            "model": "llama-3.3-70b-versatile",
+            "model": groq_model(),
             "sections": sections,
         }
         citations_payload = cast(dict[str, object], citations_data)
@@ -116,7 +117,7 @@ def process_llm_generation(event_payload: dict[str, Any]) -> None:
             "metadata": {
                 "chunks_count": len(chunks),
                 "language": language,
-                "model": "llama-3.3-70b-versatile",
+                "model": groq_model(),
                 "sections": sections,
             },
         }
@@ -200,7 +201,7 @@ def process_generation_manual(
         context=context,
         sections=sections or ["technical", "financial", "administrative"],
         temperature=DRAFT_TEMPERATURE,
-        max_tokens=4096,
+        max_tokens=5000,
         company_info=_company_profile_text(tenant_id),
     )
 
@@ -209,7 +210,7 @@ def process_generation_manual(
         "citations": citations,
         "chunks_used": len(similar_chunks),
         "language": language,
-        "model": "llama-3.3-70b-versatile",
+        "model": groq_model(),
         "sections": sections or ["technical", "financial", "administrative"],
     }
     citations_payload = cast(dict[str, object], citations_data)
@@ -228,7 +229,7 @@ def process_generation_manual(
         "metadata": {
             "chunks_count": len(similar_chunks),
             "language": language,
-            "model": "llama-3.3-70b-versatile",
+            "model": groq_model(),
             "sections": sections,
         },
     }

@@ -3,6 +3,7 @@ import logging
 from fastapi import HTTPException
 
 from ..core import document_repository
+from ..core.llm_config import groq_model
 from ..services.ingestion.constants import DEFAULT_TENANT_ID
 
 logger = logging.getLogger(__name__)
@@ -69,9 +70,9 @@ def rag_query(
             from langchain_core.messages import SystemMessage, HumanMessage
 
             chat_model = _load_langchain_groq_chat_model(
-                model="llama-3.3-70b-versatile",
+                model=groq_model(),
                 temperature=0.3,
-                max_tokens=800,
+                max_tokens=2000,
             )
 
             qa_response = chat_model.invoke(

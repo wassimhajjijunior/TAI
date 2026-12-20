@@ -2,7 +2,7 @@
 against the company profile.
 
 Only the excerpts most likely to hold requirements are sent, so a 150-page tender
-fits in one Groq request on the free tier.
+fits in one Groq request on the free tier (8k tokens/minute).
 """
 
 import json
@@ -13,13 +13,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from ...core.env import load_local_env_if_present
+from ...core.llm_config import groq_model, groq_model_kwargs
 from ...core.retry import with_retry
 from ..nlp.metadata import extract_json_object
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
-CONTEXT_CHAR_BUDGET = 14_000
+CONTEXT_CHAR_BUDGET = 9_000
 MAX_EXCERPT_CHARS = 1_500
 MAX_REQUIREMENTS = 25
 CATEGORIES = {"administrative", "technical", "financial", "experience", "legal", "other"}
@@ -45,10 +45,14 @@ Task:
    experience, similar references, financial capacity (turnover, guarantees), staff, legal or
    administrative documents to submit, technical capabilities.
 2. Only list requirements that are written in the excerpts. Never invent one.
+   Skip generic template clauses that do not fit the subject of this tender (for example spare
+   parts in a services tender). List each requirement once: merge repeated clauses.
 3. For each requirement, compare it with the company profile:
    - "met": the profile clearly satisfies it
-   - "unmet": the profile clearly does not satisfy it
+   - "unmet": the profile clearly contradicts it (wrong country, missing certification it lists
+     alternatives for, figures below the threshold)
    - "unknown": the profile does not say (typical for documents to submit)
+4. Write "text" and "reason" in the language of the tender.
 
 Answer with ONE JSON object and nothing else:
 {"requirements": [{
@@ -168,9 +172,10 @@ def _invoke_llm(user_message: str) -> str:
 
     llm = ChatGroq(
         api_key=api_key,
-        model=os.getenv("GROQ_COMPLIANCE_MODEL", DEFAULT_MODEL),
+        model=groq_model(),
         temperature=0.0,
-        max_tokens=3000,
+        max_tokens=3500,
+        **groq_model_kwargs(),
     )
     response = with_retry(
         lambda: llm.invoke([SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=user_message)]),

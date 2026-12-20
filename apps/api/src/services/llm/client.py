@@ -5,6 +5,7 @@ import os
 from typing import Any
 
 from ...core.env import load_local_env_if_present
+from ...core.llm_config import groq_model, groq_model_kwargs
 from ...core.retry import with_retry
 
 logger = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ Responses should be in English unless otherwise specified."""
 
 
 def _load_langchain_groq_chat_model(
-    model: str,
+    model: str | None,
     temperature: float,
     max_tokens: int,
 ) -> Any:
@@ -66,9 +67,10 @@ def _load_langchain_groq_chat_model(
         raise RuntimeError("GROQ_API_KEY environment variable not set")
     return ChatGroq(
         api_key=api_key,
-        model=model,
+        model=model or groq_model(),
         temperature=temperature,
         max_tokens=max_tokens,
+        **groq_model_kwargs(),
     )
 
 
@@ -142,7 +144,7 @@ def _build_prompt(
 def generate_response(
     query: str,
     context: str,
-    model: str = "llama-3.3-70b-versatile",
+    model: str | None = None,
     temperature: float = 0.7,
     max_tokens: int = 4096,
     sections: list[str] | None = None,
@@ -200,7 +202,7 @@ def generate_response(
 
         if not content.strip():
             raise RuntimeError("Empty LLM response content")
-        logger.info("Generated response using model=%s, tokens=%d", model, len(content.split()))
+        logger.info("Generated response using model=%s, words=%d", model or groq_model(), len(content.split()))
         return content
         
     except Exception as error:
@@ -211,7 +213,7 @@ def generate_response(
 def generate_response_streaming(
     query: str,
     context: str,
-    model: str = "llama-3.3-70b-versatile",
+    model: str | None = None,
     temperature: float = 0.7,
     max_tokens: int = 4096,
     sections: list[str] | None = None,
@@ -291,7 +293,7 @@ def extract_citations(response_text: str, chunks: list[dict[str, Any]]) -> list[
 class LLMClient:
     """Convenience wrapper for LLM operations."""
     
-    def __init__(self, model: str = "llama-3.3-70b-versatile"):
+    def __init__(self, model: str | None = None):
         self.model = model
         self._client: Any | None = None
     

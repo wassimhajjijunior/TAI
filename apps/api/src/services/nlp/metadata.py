@@ -7,7 +7,8 @@ from collections.abc import Mapping
 
 from ...core.retry import with_retry
 from ...core.env import load_local_env_if_present
-from .constants import FRENCH_MONTHS, LANGCHAIN_GROQ_DEFAULT_MODEL, METADATA_TOP_CHUNKS, TASK_KEYWORDS
+from ...core.llm_config import groq_model, groq_model_kwargs
+from .constants import FRENCH_MONTHS, METADATA_TOP_CHUNKS, TASK_KEYWORDS
 from .models import Candidate, TextChunk
 from .text_utils import normalize_for_matching
 
@@ -55,7 +56,7 @@ def _groq_metadata_model() -> str:
   configured = os.getenv("LANGCHAIN_GROQ_METADATA_MODEL", "").strip()
   if configured:
     return configured
-  return LANGCHAIN_GROQ_DEFAULT_MODEL
+  return groq_model()
 
 
 def _message_content_to_text(raw_content: object) -> str:
@@ -74,7 +75,7 @@ def _message_content_to_text(raw_content: object) -> str:
   return str(raw_content)
 
 
-def _invoke_groq_json(system_prompt: str, payload: Mapping[str, object], max_tokens: int = 220) -> dict[str, object] | None:
+def _invoke_groq_json(system_prompt: str, payload: Mapping[str, object], max_tokens: int = 1500) -> dict[str, object] | None:
   api_key = _groq_api_key()
   if not api_key:
     return None
@@ -91,6 +92,7 @@ def _invoke_groq_json(system_prompt: str, payload: Mapping[str, object], max_tok
       model=_groq_metadata_model(),
       temperature=0.0,
       max_tokens=max_tokens,
+      **groq_model_kwargs(),
     )
     response = with_retry(
       lambda: llm.invoke([
@@ -509,7 +511,7 @@ def resolve_with_groq(task_name: str, relevant_chunks: list[TextChunk], candidat
   parsed = _invoke_groq_json(
     "You return only JSON. No markdown. No explanation.",
     payload,
-    max_tokens=220,
+    max_tokens=1500,
   )
   if not parsed:
     return None
