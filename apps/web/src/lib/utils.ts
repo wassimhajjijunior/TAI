@@ -49,3 +49,24 @@ export function getStatusLabel(status: string): string {
   }
   return labels[status] || status
 }
+export type StatusVariant = 'success' | 'error' | 'warning' | 'info' | 'default'
+
+/** Badge color for a tender stage. */
+export function getStatusVariant(status: string): StatusVariant {
+  switch (status) {
+    case 'completed':
+    case 'qualified':
+      return 'success'
+    case 'failed':
+      return 'error'
+    case 'qualifying':
+    case 'generating':
+      return 'warning'
+    case 'uploaded':
+    case 'reading':
+    case 'indexing':
+      return 'info'
+    default:
+      return 'default'
+  }
+}

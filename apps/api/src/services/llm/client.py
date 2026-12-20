@@ -5,7 +5,8 @@ import os
 from typing import Any
 
 from ...core.env import load_local_env_if_present
-
+from ...core.llm_config import groq_model, groq_model_kwargs
+from ...core.retry import with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ Responses should be in English unless otherwise specified."""
 
 
 def _load_langchain_groq_chat_model(
-    model: str,
+    model: str | None,
     temperature: float,
     max_tokens: int,
 ) -> Any:
@@ -66,9 +67,10 @@ def _load_langchain_groq_chat_model(
         raise RuntimeError("GROQ_API_KEY environment variable not set")
     return ChatGroq(
         api_key=api_key,
-        model=model,
+        model=model or groq_model(),
         temperature=temperature,
         max_tokens=max_tokens,
+        **groq_model_kwargs(),
     )
 
 
@@ -110,59 +112,43 @@ def _get_system_prompt(language: str = "fr") -> str:
     return prompts.get(language, TENDER_SYSTEM_PROMPT_FR)
 
 
+DRAFT_INSTRUCTIONS = """Instructions:
+1. Write the response in the name of the company described in COMPANY PROFILE, as the bidder.
+2. Take what the buyer asks for ONLY from the tender excerpts; cite them as [Excerpt X].
+3. Take facts about the company ONLY from the company profile. Never invent certifications,
+   figures, references or staff. When a fact is missing, write a visible placeholder such as
+   [TO COMPLETE: list of similar projects].
+4. When requirements are listed, address each one explicitly.
+5. Use clear headings, a professional tone, and the language of the tender."""
+
+
 def _build_prompt(
     query: str,
     context: str,
     sections: list[str] | None = None,
-    company_info: dict[str, Any] | None = None,
+    company_info: str | None = None,
 ) -> str:
-    """Build the full prompt for tender response generation.
-    
-    Args:
-        query: The specific query or requirement
-        context: The formatted context from RAG
-        sections: Specific sections to cover (technical, financial, administrative)
-        company_info: Optional company profile information
-        
-    Returns:
-        The complete prompt for the LLM
-    """
-    language = _detect_language(query + " " + context)
-    
-    sections_str = ""
+    """Build the user prompt: request, tender excerpts, company profile and drafting rules."""
+    parts = [query, f"TENDER EXCERPTS:\n{context}"]
     if sections:
-        sections_str = f"\nSections à couvrir / Sections to cover: {', '.join(sections)}\n"
-    
-    company_str = ""
-    if company_info:
-        company_str = f"\nInformations sur l'entreprise / Company Profile:\n{company_info}\n"
-    
-    prompt = f"""{query}
-
-Contexte du document de consultation / Tender Document Context:
-{context}
-{sections_str}
-{company_str}
-
-Instructions:
-1. Rédigez une réponse complète et professionnelle
-2. Basez votre réponse UNIQUEMENT sur les extraits fournis ci-dessus
-3. Citez les extraits utilisés avec [Excerpt X] dans votre réponse
-4. Structurez votre réponse de manière claire et professionnelle
-
-Votre réponse:"""
-    
-    return prompt
+        parts.append(f"SECTIONS TO COVER: {', '.join(sections)}")
+    parts.append(
+        f"COMPANY PROFILE:\n{company_info}"
+        if company_info
+        else "COMPANY PROFILE: not provided. Use [TO COMPLETE: ...] placeholders for every company fact."
+    )
+    parts.append(DRAFT_INSTRUCTIONS)
+    return "\n\n".join(parts)
 
 
 def generate_response(
     query: str,
     context: str,
-    model: str = "llama-3.3-70b-versatile",
+    model: str | None = None,
     temperature: float = 0.7,
     max_tokens: int = 4096,
     sections: list[str] | None = None,
-    company_info: dict[str, Any] | None = None,
+    company_info: str | None = None,
 ) -> str:
     """Generate a tender response using Groq LLM.
     
@@ -173,7 +159,7 @@ def generate_response(
         temperature: Sampling temperature
         max_tokens: Maximum tokens to generate
         sections: Specific sections to cover
-        company_info: Optional company information
+        company_info: Company profile as plain text (see core.company_profile)
         
     Returns:
         The generated response text
@@ -189,11 +175,14 @@ def generate_response(
     SystemMessage, HumanMessage = _load_langchain_messages()
     
     try:
-        response = chat_model.invoke(
-            [
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=user_prompt),
-            ]
+        response = with_retry(
+            lambda: chat_model.invoke(
+                [
+                    SystemMessage(content=system_prompt),
+                    HumanMessage(content=user_prompt),
+                ]
+            ),
+            what="Groq response generation",
         )
         raw_content = getattr(response, "content", "")
         if isinstance(raw_content, str):
@@ -213,7 +202,7 @@ def generate_response(
 
         if not content.strip():
             raise RuntimeError("Empty LLM response content")
-        logger.info("Generated response using model=%s, tokens=%d", model, len(content.split()))
+        logger.info("Generated response using model=%s, words=%d", model or groq_model(), len(content.split()))
         return content
         
     except Exception as error:
@@ -224,11 +213,11 @@ def generate_response(
 def generate_response_streaming(
     query: str,
     context: str,
-    model: str = "llama-3.3-70b-versatile",
+    model: str | None = None,
     temperature: float = 0.7,
     max_tokens: int = 4096,
     sections: list[str] | None = None,
-    company_info: dict[str, Any] | None = None,
+    company_info: str | None = None,
 ) -> Any:
     """Generate a tender response with streaming support.
     
@@ -304,7 +293,7 @@ def extract_citations(response_text: str, chunks: list[dict[str, Any]]) -> list[
 class LLMClient:
     """Convenience wrapper for LLM operations."""
     
-    def __init__(self, model: str = "llama-3.3-70b-versatile"):
+    def __init__(self, model: str | None = None):
         self.model = model
         self._client: Any | None = None
     

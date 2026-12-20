@@ -4,18 +4,42 @@ import logging
 from typing import Any, cast
 
 from ...core import document_repository
+from ...core.company_profile import format_company_profile
+from ...core.llm_config import groq_model
 from ...core.file_storage import save_response_artifact
 from ...core.pipeline_events import (
     EVENT_GENERATION_COMPLETE,
-    EVENT_LLM_GENERATION,
     QUEUE_LLM_GENERATION,
     build_event,
 )
 from ...core.rabbitmq import consume, publish_event
 from .client import _detect_language, extract_citations, generate_response
 
-
 logger = logging.getLogger(__name__)
+
+DEFAULT_DRAFT_QUERY = (
+    "Write a complete response to this tender, covering the technical, financial and administrative parts."
+)
+MAX_REQUIREMENTS_IN_PROMPT = 25
+DRAFT_TEMPERATURE = 0.4
+
+
+def _company_profile_text(tenant_id: str) -> str:
+    profile_row = document_repository.get_company_profile(tenant_id)
+    return format_company_profile(profile_row["profile"] if profile_row else None)
+
+
+def build_draft_query(document_id: str, query: str = "") -> str:
+    """Use the user's request, or ask for a full response that answers every extracted requirement."""
+    if query.strip():
+        return query.strip()
+    requirements = document_repository.list_requirements(document_id)
+    if not requirements:
+        return DEFAULT_DRAFT_QUERY
+    lines = "\n".join(
+        f"- {row['requirement_text']}" for row in requirements[:MAX_REQUIREMENTS_IN_PROMPT]
+    )
+    return f"{DEFAULT_DRAFT_QUERY}\nAddress each of these tender requirements:\n{lines}"
 
 
 def process_llm_generation(event_payload: dict[str, Any]) -> None:
@@ -61,11 +85,12 @@ def process_llm_generation(event_payload: dict[str, Any]) -> None:
         )
 
         response_text = generate_response(
-            query=query,
+            query=build_draft_query(document_id, query),
             context=context,
             sections=sections,
-            temperature=0.7,
-            max_tokens=4096,
+            temperature=DRAFT_TEMPERATURE,
+            max_tokens=5000,
+            company_info=_company_profile_text(tenant_id),
         )
 
         citations = extract_citations(response_text, chunks)
@@ -73,7 +98,7 @@ def process_llm_generation(event_payload: dict[str, Any]) -> None:
             "citations": citations,
             "chunks_used": len(chunks),
             "language": language,
-            "model": "llama-3.3-70b-versatile",
+            "model": groq_model(),
             "sections": sections,
         }
         citations_payload = cast(dict[str, object], citations_data)
@@ -92,7 +117,7 @@ def process_llm_generation(event_payload: dict[str, Any]) -> None:
             "metadata": {
                 "chunks_count": len(chunks),
                 "language": language,
-                "model": "llama-3.3-70b-versatile",
+                "model": groq_model(),
                 "sections": sections,
             },
         }
@@ -145,11 +170,9 @@ def process_generation_manual(
     if not chunks:
         raise RuntimeError(f"No chunks found for document: {document_id}")
 
-    from importlib import import_module
+    from ..embedding.hf_client import request_embeddings
 
-    hf_module = import_module("apps.api.src.services.embedding.hf_client")
-    request_embeddings = getattr(hf_module, "request_embeddings")
-
+    query = build_draft_query(document_id, query)
     query_embeddings = request_embeddings([query])
     query_embedding = query_embeddings[0]
 
@@ -177,8 +200,9 @@ def process_generation_manual(
         query=query,
         context=context,
         sections=sections or ["technical", "financial", "administrative"],
-        temperature=0.7,
-        max_tokens=4096,
+        temperature=DRAFT_TEMPERATURE,
+        max_tokens=5000,
+        company_info=_company_profile_text(tenant_id),
     )
 
     citations = extract_citations(response_text, similar_chunks)
@@ -186,7 +210,7 @@ def process_generation_manual(
         "citations": citations,
         "chunks_used": len(similar_chunks),
         "language": language,
-        "model": "llama-3.3-70b-versatile",
+        "model": groq_model(),
         "sections": sections or ["technical", "financial", "administrative"],
     }
     citations_payload = cast(dict[str, object], citations_data)
@@ -205,7 +229,7 @@ def process_generation_manual(
         "metadata": {
             "chunks_count": len(similar_chunks),
             "language": language,
-            "model": "llama-3.3-70b-versatile",
+            "model": groq_model(),
             "sections": sections,
         },
     }

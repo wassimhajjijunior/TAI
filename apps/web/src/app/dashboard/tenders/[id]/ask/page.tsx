@@ -1,48 +1,20 @@
 "use client";
 
-import { use } from "react";
-import { useState, useRef } from "react";
+import { use, useEffect, useState, useRef } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { formatDateTime } from "@/lib/utils";
+import { clearRAGHistory, getRAGHistory, queryRAG } from "@/lib/api/rag";
 import type { RAGMessage } from "@/types";
 
 const presetQuestions = [
-  "What is the submission deadline for this tender?",
-  "What are the minimum technical qualifications required?",
+  "What is the submission deadline and how must the bid be submitted?",
+  "What documents must be included in the bid?",
+  "What are the technical qualification requirements?",
+  "Is a bid bond (caution provisoire) required? How much?",
 ];
-
-const getAnswer = (question: string): { content: string; sources?: RAGMessage["sources"] } => {
-  const q = question.toLowerCase();
-  
-  if (q.includes("deadline") || q.includes("submission")) {
-    return {
-      content: "The submission deadline is May 30, 2024 at 23:59 hours (UTC+3). Late submissions will not be accepted under any circumstances. It is recommended to submit at least 24 hours before the deadline to avoid any technical issues.",
-      sources: [
-        { page: 2, section: "1.1", excerpt: "Submission Deadline: 30 May 2024, 23:59 UTC+3. Late submissions will not be accepted.", relevance: 0.95 },
-        { page: 15, section: "Appendix A", excerpt: "Recommended submission timeline to avoid technical issues.", relevance: 0.78 },
-      ],
-    };
-  }
-  
-  if (q.includes("qualification") || q.includes("technical")) {
-    return {
-      content: "The tender requires the following minimum technical qualifications:\n\n1. ISO 27001 certification (mandatory)\n2. Minimum 3 years of relevant industry experience\n3. Annual turnover exceeding $5 million\n4. At least 3 completed projects of similar scope in the last 5 years\n5. Local presence or partnership with local entity\n\nDetailed requirements are outlined in Section 4 of the tender document.",
-      sources: [
-        { page: 5, section: "4.1", excerpt: "ISO 27001 certification is mandatory for all bidders.", relevance: 0.98 },
-        { page: 5, section: "4.2.1", excerpt: "Minimum 3 years of relevant industry experience required.", relevance: 0.94 },
-        { page: 6, section: "4.3", excerpt: "Annual turnover must exceed $5 million USD equivalent.", relevance: 0.91 },
-      ],
-    };
-  }
-
-  return {
-    content: `I don't have specific information about "${question}" in this tender document. Try asking about the submission deadline, technical qualifications, or scope of work.`,
-    sources: undefined,
-  };
-};
 
 export default function AskPage({
   params,
@@ -50,8 +22,8 @@ export default function AskPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
-  const tenderId = id === "new" || !id ? "1777415229182" : id;
   const [messages, setMessages] = useState<RAGMessage[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [querying, setQuerying] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -62,36 +34,53 @@ export default function AskPage({
     
     setQuery("");
     setQuerying(true);
-
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    
-    const answer = getAnswer(userQuery);
-    
-    const newMessages: RAGMessage[] = [
-      ...messages,
-      {
-        id: Date.now().toString(),
-        tender_id: id,
-        role: "user",
-        content: userQuery,
-        created_at: new Date().toISOString(),
-      },
-      {
-        id: (Date.now() + 1).toString(),
-        tender_id: id,
-        role: "assistant",
-        content: answer.content,
-        sources: answer.sources,
-        created_at: new Date().toISOString(),
-      },
-    ];
-    setMessages(newMessages);
-    setQuerying(false);
+    setError(null);
+    const userMessage: RAGMessage = {
+      id: `local-${Date.now()}`,
+      tender_id: id,
+      role: "user",
+      content: userQuery,
+      created_at: new Date().toISOString(),
+    };
+    setMessages((current) => [...current, userMessage]);
+    try {
+      const answer = await queryRAG(id, userQuery);
+      setMessages((current) => [
+        ...current,
+        {
+          id: `local-${Date.now()}-answer`,
+          tender_id: id,
+          role: "assistant",
+          content: answer.answer,
+          sources: answer.sources,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The assistant could not answer");
+    } finally {
+      setQuerying(false);
+    }
   };
 
-  const handleClearHistory = () => {
-    setMessages([]);
+  const handleClearHistory = async () => {
+    try {
+      await clearRAGHistory(id);
+      setMessages([]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to clear history");
+    }
   };
+
+  useEffect(() => {
+    getRAGHistory(id)
+      .then(setMessages)
+      .catch(() => setMessages([]));
+  }, [id]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, querying]);
 
   return (
     <div className="space-y-6">
@@ -103,7 +92,7 @@ export default function AskPage({
           <p className="text-[#434655] mt-1">Query the tender document using AI-powered RAG</p>
         </div>
         {messages.length > 0 && (
-          <Button variant="ghost" size="sm" onClick={handleClearHistory}>
+          <Button variant="ghost" size="sm" onClick={() => void handleClearHistory()}>
             <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
             </svg>
@@ -165,7 +154,10 @@ export default function AskPage({
                       <div className="space-y-2">
                         {message.sources.map((source, idx) => (
                           <div key={idx} className="text-xs bg-white rounded-lg p-2">
-                            <p className="font-semibold text-[#004AC6]">Page {source.page} - {source.section}</p>
+                            <p className="font-semibold text-[#004AC6]">
+                              {source.page ? `Page ${source.page} · ` : ""}{source.section}
+                              {source.relevance ? ` · ${Math.round(source.relevance * 100)}% match` : ""}
+                            </p>
                             <p className="text-[#434655] mt-1">{source.excerpt}</p>
                           </div>
                         ))}
@@ -185,6 +177,9 @@ export default function AskPage({
                 </div>
               </div>
             </div>
+          )}
+          {error && (
+            <div className="p-3 bg-[#FFDAD6] text-[#BA1A1A] rounded-xl text-sm">{error}</div>
           )}
           <div ref={messagesEndRef} />
         </div>

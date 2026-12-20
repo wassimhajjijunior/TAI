@@ -5,13 +5,14 @@ from datetime import datetime
 from importlib import import_module
 from collections.abc import Mapping
 
+from ...core.retry import with_retry
 from ...core.env import load_local_env_if_present
-from .constants import FRENCH_MONTHS, LANGCHAIN_GROQ_DEFAULT_MODEL, METADATA_TOP_CHUNKS, TASK_KEYWORDS
+from ...core.llm_config import groq_model, groq_model_kwargs
+from .constants import FRENCH_MONTHS, METADATA_TOP_CHUNKS, TASK_KEYWORDS
 from .models import Candidate, TextChunk
 from .text_utils import normalize_for_matching
 
 
-LLM_CHUNK_METADATA_KEYS = ["deadline", "budget", "country", "category"]
 PLACEHOLDER_METADATA_VALUES = {
   "",
   "unknown",
@@ -55,7 +56,7 @@ def _groq_metadata_model() -> str:
   configured = os.getenv("LANGCHAIN_GROQ_METADATA_MODEL", "").strip()
   if configured:
     return configured
-  return LANGCHAIN_GROQ_DEFAULT_MODEL
+  return groq_model()
 
 
 def _message_content_to_text(raw_content: object) -> str:
@@ -74,7 +75,7 @@ def _message_content_to_text(raw_content: object) -> str:
   return str(raw_content)
 
 
-def _invoke_groq_json(system_prompt: str, payload: Mapping[str, object], max_tokens: int = 220) -> dict[str, object] | None:
+def _invoke_groq_json(system_prompt: str, payload: Mapping[str, object], max_tokens: int = 1500) -> dict[str, object] | None:
   api_key = _groq_api_key()
   if not api_key:
     return None
@@ -91,11 +92,16 @@ def _invoke_groq_json(system_prompt: str, payload: Mapping[str, object], max_tok
       model=_groq_metadata_model(),
       temperature=0.0,
       max_tokens=max_tokens,
+      **groq_model_kwargs(),
     )
-    response = llm.invoke([
-      SystemMessage(content=system_prompt),
-      HumanMessage(content=json.dumps(dict(payload), ensure_ascii=False)),
-    ])
+    response = with_retry(
+      lambda: llm.invoke([
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=json.dumps(dict(payload), ensure_ascii=False)),
+      ]),
+      what="Groq metadata extraction",
+      attempts=3,
+    )
     content = _message_content_to_text(getattr(response, "content", ""))
     return extract_json_object(content)
   except Exception:
@@ -505,7 +511,7 @@ def resolve_with_groq(task_name: str, relevant_chunks: list[TextChunk], candidat
   parsed = _invoke_groq_json(
     "You return only JSON. No markdown. No explanation.",
     payload,
-    max_tokens=220,
+    max_tokens=1500,
   )
   if not parsed:
     return None
@@ -651,27 +657,6 @@ def build_metadata(chunks: list[TextChunk], language: str, confidence: float) ->
   }
 
 
-def _clean_chunk_metadata(raw: object) -> dict[str, object]:
-  if not isinstance(raw, dict):
-    return {}
-
-  cleaned: dict[str, object] = {}
-  for key in LLM_CHUNK_METADATA_KEYS:
-    value = raw.get(key)
-    if value is None:
-      continue
-    if isinstance(value, str):
-      normalized = value.strip()
-      if not normalized:
-        continue
-      cleaned[key] = normalized
-      continue
-    if isinstance(value, (int, float, bool)):
-      cleaned[key] = value
-      continue
-  return cleaned
-
-
 def _is_placeholder_value(value: str) -> bool:
   normalized = normalize_for_matching(value)
   normalized = re.sub(r"\s+", " ", normalized).strip()
@@ -754,40 +739,7 @@ def extract_chunk_metadata_with_rules(chunk: TextChunk) -> dict[str, object]:
 
 
 def extract_chunk_metadata(chunk: TextChunk) -> dict[str, object]:
-  rules_metadata = extract_chunk_metadata_with_rules(chunk)
-  if not _groq_api_key():
-    return _sanitize_chunk_metadata(rules_metadata, chunk)
-
-  prompt_payload: dict[str, object] = {
-    "task": "chunk_metadata_extraction",
-    "instructions": [
-      "Extract ONLY metadata explicitly present in the chunk text.",
-      "Allowed keys: deadline, budget, country, category.",
-      "Return only strict JSON object.",
-      "Do not include keys with empty/null/unknown values.",
-      "If no metadata exists, return {}.",
-    ],
-    "chunk": {
-      "index": chunk.index,
-      "text": chunk.text[:3000],
-    },
-  }
-
-  parsed = _invoke_groq_json(
-    (
-      "You are a strict JSON extractor. "
-      "Output ONLY a JSON object with optional keys: deadline, budget, country, category. "
-      "Never output null or placeholder values."
-    ),
-    prompt_payload,
-    max_tokens=220,
-  )
-  llm_metadata = _clean_chunk_metadata(parsed)
-  merged_metadata = dict(rules_metadata)
-  for key, value in llm_metadata.items():
-    if key not in merged_metadata:
-      merged_metadata[key] = value
-  return _sanitize_chunk_metadata(merged_metadata, chunk)
+  return _sanitize_chunk_metadata(extract_chunk_metadata_with_rules(chunk), chunk)
 
 
 def build_chunk_metadata(chunks: list[TextChunk]) -> list[dict[str, object]]:

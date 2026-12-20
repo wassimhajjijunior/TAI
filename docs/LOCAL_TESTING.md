@@ -91,7 +91,7 @@ REDIS_URL=redis://localhost:6400/0
 ### B3. Start infra (RabbitMQ + Redis only — not web/api)
 ```powershell
 cd C:\Users\LENOVO\Desktop\p2m\P2M-TAI
-docker compose -f docker-compose.app.yml up -d rabbitmq redis
+docker compose up -d rabbitmq redis
 ```
 - RabbitMQ UI: http://localhost:15672  (admin / admin)
 - Redis: `localhost:6400`
@@ -109,7 +109,7 @@ pip install -r requirements.txt
 
 **B4-alt — run API in Docker instead (more reliable):**
 ```powershell
-docker compose -f docker-compose.app.yml up --build api
+docker compose up --build api
 ```
 (Requires `.env`'s `SUPABASE_URL` reachable from inside the container → use Cloud or `host.docker.internal`.)
 

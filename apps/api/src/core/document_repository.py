@@ -631,7 +631,7 @@ def upsert_company_profile(
 
 def upsert_compliance_report(
     document_id: str,
-    eligibility_score: float,
+    eligibility_score: float | None,
     recommendation: str,
     report: dict[str, object],
 ) -> ComplianceReportRecord:
@@ -1065,3 +1065,52 @@ def list_exports(document_id: str, tenant_id: str) -> list[ExportRecord]:
             }
         )
     return records
+
+
+def add_rag_message(
+    document_id: str,
+    role: str,
+    content: str,
+    sources: list[dict[str, object]],
+) -> None:
+    client = _get_client()
+    _ = (
+        client.table("rag_messages")
+        .insert(
+            {
+                "document_id": document_id,
+                "role": role,
+                "content": content,
+                "sources": sources,
+            }
+        )
+        .execute()
+    )
+
+
+def list_rag_messages(document_id: str) -> list[dict[str, object]]:
+    client = _get_client()
+    result = (
+        client.table("rag_messages")
+        .select("id,document_id,role,content,sources,created_at")
+        .eq("document_id", document_id)
+        .order("created_at")
+        .execute()
+    )
+    data = cast(list[dict[str, object]], getattr(result, "data", None) or [])
+    return [
+        {
+            "id": str(item.get("id", "")),
+            "tender_id": str(item.get("document_id", "")),
+            "role": str(item.get("role", "")),
+            "content": str(item.get("content", "")),
+            "sources": item.get("sources") or [],
+            "created_at": str(item.get("created_at", "")),
+        }
+        for item in data
+    ]
+
+
+def clear_rag_messages(document_id: str) -> None:
+    client = _get_client()
+    _ = client.table("rag_messages").delete().eq("document_id", document_id).execute()

@@ -2,6 +2,7 @@ import os
 from importlib import import_module
 from typing import Any
 
+from ...core.retry import with_retry
 from ...core.env import load_local_env_if_present
 from .constants import EMBEDDING_DIMENSION, LANGCHAIN_DEFAULT_EMBEDDING_MODEL
 
@@ -42,7 +43,10 @@ def request_embeddings(texts: list[str]) -> list[list[float]]:
 
   embeddings_model = _resolve_embeddings_model()
   try:
-    vectors = embeddings_model.embed_documents(texts)
+    vectors = with_retry(
+      lambda: embeddings_model.embed_documents(texts),
+      what="HuggingFace embeddings",
+    )
   except Exception as error:
     raise RuntimeError(f"LangChain embedding request failed: {error}") from error
 

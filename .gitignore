@@ -21,3 +21,6 @@ __pycache__/
 .vscode/
 Thumbs.db
 .DS_Store
+
+# Runtime data (uploaded tenders, OCR/response/export artifacts)
+apps/api/storage/

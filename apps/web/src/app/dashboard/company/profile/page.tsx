@@ -1,37 +1,87 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import { ErrorState } from "@/components/ui/states";
+import { getCompanyProfile, updateCompanyProfile } from "@/lib/api/company";
 import type { CompanyProfile } from "@/types";
 
-const mockProfile: CompanyProfile = {
-  id: "1",
-  name: "TechForward Solutions Inc.",
-  description: "A leading provider of IT infrastructure and managed services with 15+ years of experience in delivering enterprise-grade solutions to government and private sector clients across Asia Pacific.",
-  website: "https://www.techforward.example.com",
-  contact_email: "procurement@techforward.example.com",
-  contact_phone: "+1 (555) 123-4567",
-  address: "100 Innovation Drive, Tech District, Singapore 138589",
-  created_at: "2021-01-15T00:00:00Z",
-  updated_at: "2024-04-20T10:30:00Z",
-};
+type FieldKey = keyof CompanyProfile;
+
+interface Field {
+  key: FieldKey;
+  label: string;
+  placeholder: string;
+  type?: string;
+  multiline?: boolean;
+  required?: boolean;
+  hint?: string;
+}
+
+const IDENTITY_FIELDS: Field[] = [
+  { key: "name", label: "Company name", placeholder: "Acme Engineering SARL", required: true },
+  {
+    key: "description",
+    label: "Description",
+    placeholder: "What your company does, its strengths and typical clients...",
+    multiline: true,
+    hint: "Used when drafting responses.",
+  },
+  { key: "website", label: "Website", placeholder: "https://www.example.com", type: "url" },
+  { key: "contact_email", label: "Contact email", placeholder: "contact@example.com", type: "email" },
+  { key: "contact_phone", label: "Contact phone", placeholder: "+216 71 000 000", type: "tel" },
+  { key: "address", label: "Address", placeholder: "Street, city, country" },
+];
+
+const QUALIFICATION_FIELDS: Field[] = [
+  {
+    key: "certifications",
+    label: "Certifications",
+    placeholder: "ISO 9001, ISO 27001",
+    hint: "Comma-separated list.",
+  },
+  { key: "experience", label: "Years of experience", placeholder: "12" },
+  { key: "annual_revenue", label: "Annual revenue", placeholder: "150M MAD", hint: "Include the unit, e.g. 2.5M EUR." },
+  { key: "team_size", label: "Technical team size", placeholder: "25" },
+  { key: "sectors", label: "Activity sectors", placeholder: "IT services, telecom infrastructure" },
+  {
+    key: "references",
+    label: "Key references",
+    placeholder: "Similar projects you delivered: client, year, scope, amount...",
+    multiline: true,
+  },
+];
+
+const textareaClass =
+  "w-full rounded-xl border border-transparent bg-[#F2F3FF] px-4 py-3 text-sm text-[#131B2E] placeholder:text-[#737686] focus:outline-none focus:ring-2 focus:ring-[#004AC6] resize-none";
 
 export default function CompanyProfilePage() {
-  const [profile] = useState<CompanyProfile>(mockProfile);
+  const [formData, setFormData] = useState<Partial<CompanyProfile>>({});
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [formData, setFormData] = useState({
-    name: mockProfile.name,
-    description: mockProfile.description || "",
-    website: mockProfile.website || "",
-    contact_email: mockProfile.contact_email || "",
-    contact_phone: mockProfile.contact_phone || "",
-    address: mockProfile.address || "",
-  });
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      setFormData(await getCompanyProfile());
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load profile");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
@@ -43,146 +93,103 @@ export default function CompanyProfilePage() {
     e.preventDefault();
     setSaving(true);
     setSuccess(false);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    setSuccess(true);
-    setSaving(false);
-    setTimeout(() => setSuccess(false), 3000);
+    setSaveError(null);
+    try {
+      setFormData(await updateCompanyProfile(formData));
+      setSuccess(true);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Failed to save profile");
+    } finally {
+      setSaving(false);
+    }
   };
 
+  const renderField = (field: Field) => (
+    <div key={field.key} className={`space-y-2 ${field.multiline ? "md:col-span-2" : ""}`}>
+      <Label htmlFor={field.key}>
+        {field.label}
+        {field.required ? " *" : ""}
+      </Label>
+      {field.multiline ? (
+        <textarea
+          id={field.key}
+          name={field.key}
+          value={formData[field.key] ?? ""}
+          onChange={handleChange}
+          placeholder={field.placeholder}
+          className={textareaClass}
+          rows={4}
+        />
+      ) : (
+        <Input
+          id={field.key}
+          name={field.key}
+          type={field.type ?? "text"}
+          value={formData[field.key] ?? ""}
+          onChange={handleChange}
+          placeholder={field.placeholder}
+          required={field.required}
+        />
+      )}
+      {field.hint && <p className="text-xs text-[#737686]">{field.hint}</p>}
+    </div>
+  );
+
+  if (loading) {
+    return (
+      <div className="flex justify-center py-12">
+        <Spinner size="lg" />
+      </div>
+    );
+  }
+  if (loadError) {
+    return <ErrorState message={loadError} retry={() => void load()} />;
+  }
+
   return (
-    <div className="space-y-6 max-w-2xl">
+    <div className="space-y-6 max-w-3xl">
       <div>
-        <h1 className="text-3xl font-extrabold font-headline tracking-tight text-[#131B2E]">
-          Company Profile
-        </h1>
-        <p className="text-[#434655] mt-1">Manage your company information for tender responses</p>
+        <h1 className="text-3xl font-extrabold font-headline tracking-tight text-[#131B2E]">Company Profile</h1>
+        <p className="text-[#434655] mt-1">
+          Every tender is qualified against this profile, so keep it accurate.
+        </p>
       </div>
 
-      <Card>
-        <CardContent className="p-6">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="space-y-2">
-              <Label htmlFor="name">Company Name *</Label>
-              <Input
-                id="name"
-                name="name"
-                value={formData.name}
-                onChange={handleChange}
-                placeholder="Acme Corporation"
-                required
-              />
-            </div>
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <Card>
+          <CardContent className="p-6">
+            <h2 className="font-headline text-lg font-bold text-[#131B2E] mb-4">Identity</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{IDENTITY_FIELDS.map(renderField)}</div>
+          </CardContent>
+        </Card>
 
-            <div className="space-y-2">
-              <Label htmlFor="description">Description</Label>
-              <textarea
-                id="description"
-                name="description"
-                value={formData.description}
-                onChange={handleChange}
-                placeholder="Brief description of your company and its capabilities..."
-                className="w-full rounded-xl border border-transparent bg-[#F2F3FF] px-4 py-3 text-sm text-[#131B2E] placeholder:text-[#737686] focus:outline-none focus:ring-2 focus:ring-[#004AC6] resize-none"
-                rows={4}
-              />
-            </div>
+        <Card>
+          <CardContent className="p-6">
+            <h2 className="font-headline text-lg font-bold text-[#131B2E]">Qualification data</h2>
+            <p className="text-sm text-[#434655] mb-4">
+              Used to decide whether you meet a tender&apos;s eligibility criteria. After changing it, open a
+              tender&apos;s Qualification tab and re-run the check.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{QUALIFICATION_FIELDS.map(renderField)}</div>
+          </CardContent>
+        </Card>
 
-            <div className="space-y-2">
-              <Label htmlFor="website">Website</Label>
-              <Input
-                id="website"
-                name="website"
-                type="url"
-                value={formData.website}
-                onChange={handleChange}
-                placeholder="https://www.example.com"
-              />
-            </div>
+        {saveError && <div className="p-4 bg-[#FFDAD6] text-[#BA1A1A] rounded-xl text-sm">{saveError}</div>}
+        {success && <div className="p-4 bg-[#007D55]/10 text-[#007D55] rounded-xl text-sm">Profile saved.</div>}
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="contact_email">Contact Email *</Label>
-                <Input
-                  id="contact_email"
-                  name="contact_email"
-                  type="email"
-                  value={formData.contact_email}
-                  onChange={handleChange}
-                  placeholder="contact@example.com"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="contact_phone">Contact Phone</Label>
-                <Input
-                  id="contact_phone"
-                  name="contact_phone"
-                  type="tel"
-                  value={formData.contact_phone}
-                  onChange={handleChange}
-                  placeholder="+1 (555) 123-4567"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="address">Address</Label>
-              <Input
-                id="address"
-                name="address"
-                value={formData.address}
-                onChange={handleChange}
-                placeholder="123 Business Street, City, Country"
-              />
-            </div>
-
-            {success && (
-              <div className="p-4 bg-[#007D55]/10 text-[#007D55] rounded-xl text-sm font-medium">
-                <svg className="w-4 h-4 inline mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-                Profile updated successfully!
-              </div>
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary" disabled={saving}>
+            {saving ? (
+              <>
+                <Spinner size="sm" className="mr-2" />
+                Saving...
+              </>
+            ) : (
+              "Save profile"
             )}
-
-            <Button type="submit" variant="primary" disabled={saving}>
-              {saving ? (
-                <>
-                  <Spinner size="sm" className="mr-2" />
-                  Saving...
-                </>
-              ) : (
-                <>
-                  <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                  </svg>
-                  Save Changes
-                </>
-              )}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="p-6">
-          <h2 className="font-headline text-lg font-bold text-[#131B2E] mb-4">Why is this important?</h2>
-          <ul className="space-y-3">
-            {[
-              "Your company profile is automatically included in tender responses",
-              "Contact information is used for communication with procurement authorities",
-              "A complete profile increases credibility with evaluation committees",
-              "Website and description help evaluators understand your capabilities",
-            ].map((item, index) => (
-              <li key={index} className="flex items-start gap-3 text-sm text-[#434655]">
-                <svg className="w-5 h-5 text-[#004AC6] flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                {item}
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
+          </Button>
+        </div>
+      </form>
     </div>
   );
 }

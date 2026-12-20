@@ -1,22 +1,12 @@
 import { api } from './client';
-import type { CompanyProfile, Annex, PaginatedResponse } from '@/types';
+import type { CompanyProfile } from '@/types';
 
 export async function getCompanyProfile(): Promise<CompanyProfile> {
-  return api.get<CompanyProfile>('/company/profile');
+  const response = await api.get<{ profile?: Partial<CompanyProfile> }>('/company/profile');
+  return { name: '', ...(response.profile ?? {}) } as CompanyProfile;
 }
 
 export async function updateCompanyProfile(profile: Partial<CompanyProfile>): Promise<CompanyProfile> {
-  return api.put<CompanyProfile>('/company/profile', profile);
-}
-
-export async function getAnnexes(params?: { page?: number; page_size?: number }): Promise<PaginatedResponse<Annex>> {
-  return api.get<PaginatedResponse<Annex>>('/company/annexes', params);
-}
-
-export async function uploadAnnex(formData: FormData): Promise<Annex> {
-  return api.upload<Annex>('/company/annexes', formData);
-}
-
-export async function deleteAnnex(annexId: string): Promise<void> {
-  return api.delete(`/company/annexes/${annexId}`);
+  const response = await api.put<{ profile?: Partial<CompanyProfile> }>('/company/profile', { profile });
+  return { name: '', ...(response.profile ?? {}) } as CompanyProfile;
 }

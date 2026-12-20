@@ -28,6 +28,8 @@ WHERE cr.document_id = d.id AND cr.tenant_id IS NULL;
 
 -- Add foreign key constraint for tenant_id
 ALTER TABLE compliance_reports
+DROP CONSTRAINT IF EXISTS fk_compliance_reports_tenant;
+ALTER TABLE compliance_reports
 ADD CONSTRAINT fk_compliance_reports_tenant
 FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 ON DELETE CASCADE;

@@ -1,5 +1,8 @@
-from fastapi import HTTPException
 from typing import cast
+
+from fastapi import HTTPException
+
+from ..services.ingestion.constants import DEFAULT_TENANT_ID
 
 GENERATE_ENDPOINTS = [
     "POST /api/v1/generate/response",
@@ -13,13 +16,19 @@ GENERATE_ENDPOINTS = [
 ]
 
 
-async def generate_response(
-    payload: dict[str, object], tenant_id: str | None = None
+# Plain `def` (not async): FastAPI runs it in a worker thread, so the slow
+# embedding + LLM calls don't block the event loop for other requests.
+def generate_response(
+    document_id: str | None = None,
+    payload: dict[str, object] | None = None,
+    tenant_id: str | None = None,
 ) -> dict[str, object]:
     from ..core import document_repository
     from ..services.llm.worker import process_generation_manual
 
-    document_id = str(payload.get("document_id", ""))
+    payload = payload or {}
+    document_id = document_id or str(payload.get("document_id", ""))
+    tenant_id = tenant_id or DEFAULT_TENANT_ID
     query = str(payload.get("query", ""))
     sections = cast(
         list[str], payload.get("sections", ["technical", "financial", "administrative"])
@@ -27,9 +36,6 @@ async def generate_response(
 
     if not document_id:
         raise HTTPException(status_code=400, detail="document_id is required")
-
-    if not tenant_id:
-        raise HTTPException(status_code=400, detail="tenant_id is required")
 
     document = document_repository.get_document(document_id, tenant_id)
     if document is None:
@@ -40,6 +46,7 @@ async def generate_response(
         "compliance_completed",
         "generation_complete",
         "generation_ready",
+        "generation_failed",
     }
     if document.status not in valid_statuses:
         raise HTTPException(
@@ -47,14 +54,15 @@ async def generate_response(
             detail=f"Document not ready for generation. Current status: {document.status}",
         )
 
-    result = process_generation_manual(
-        document_id=document_id,
-        tenant_id=tenant_id,
-        query=query or "Generate a comprehensive tender response",
-        sections=sections,
-    )
-
-    return result
+    try:
+        return process_generation_manual(
+            document_id=document_id,
+            tenant_id=tenant_id,
+            query=query,
+            sections=sections,
+        )
+    except RuntimeError as error:
+        raise HTTPException(status_code=502, detail=f"Generation failed: {error}") from error
 
 
 def get_response(response_id: str, tenant_id: str | None = None) -> dict[str, object]:
@@ -100,9 +108,6 @@ def list_document_responses(
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, object]:
-    if not tenant_id:
-        raise HTTPException(status_code=400, detail="tenant_id is required")
-
     from ..core import document_repository
 
     records = document_repository.list_responses(document_id)
@@ -123,8 +128,6 @@ def delete_document_response(
     response_id: str,
     tenant_id: str | None = None,
 ) -> dict[str, str]:
-    if not tenant_id:
-        raise HTTPException(status_code=400, detail="tenant_id is required")
     from ..core import document_repository
 
     deleted = document_repository.delete_response(response_id)

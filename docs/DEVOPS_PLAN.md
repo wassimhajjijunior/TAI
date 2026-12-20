@@ -43,9 +43,9 @@ Current gaps: no DB, no workers, no healthchecks, no storage volume, unpinned im
 - [ ] **Persistent volume** for `apps/api/storage` (documents/artifacts/exports) — or move to Supabase Storage (preferred for prod).
 - [ ] **Healthchecks + `depends_on: condition: service_healthy`** on rabbitmq/redis/api.
 - [ ] **`.dockerignore`** complete (exclude `.git`, `node_modules`, `.next`, `storage`, tests).
-- [ ] Keep `docker-compose.app.yml` for local; add **`docker-compose.prod.yml`** for prod overlay.
+- [ ] Keep `docker-compose.yml` for local; add **`docker-compose.prod.yml`** for prod overlay.
 
-Deliverables: updated `apps/api/Dockerfile`, `apps/web/Dockerfile`, `docker-compose.app.yml`, new `docker-compose.prod.yml`.
+Deliverables: updated `apps/api/Dockerfile`, `apps/web/Dockerfile`, `docker-compose.yml`, new `docker-compose.prod.yml`.
 
 ---
 

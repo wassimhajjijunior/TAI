@@ -64,21 +64,21 @@ The result: low win rates, missed deadlines, compliance failures, and high labor
 P2M-TAI applies a hybrid AI pipeline:
 
 1. **Ingest** — parse and OCR the tender; detect language; chunk and embed content.
-2. **Qualify** — evaluate requirements with a rules engine and produce an eligibility score.
+2. **Qualify** — an LLM extracts the tender's own requirements (with clause and source excerpt) and checks each one against the company profile, giving a GO / REVIEW / NO-GO.
 3. **Retrieve** — ground every answer in the source via vector search (`pgvector`).
-4. **Generate** — draft responses with an LLM using retrieved context and citations.
+4. **Generate** — on demand, draft a response from the retrieved context, the company profile and the extracted requirements, with `[TO COMPLETE]` placeholders instead of invented facts.
 5. **Export** — produce a formatted DOCX ready for submission.
 
 ---
 
 ## Key Features
 
-- **Document ingestion** — PDF/DOCX upload, OCR via Mistral, artifact storage.
-- **Multilingual NLP** — language detection (`langdetect`), sentence-aware chunking (`chonkie`), FR→EN translation (`deep-translator`).
+- **Document ingestion** — PDF/DOCX upload; digital PDFs are read locally (`pypdf`), only scanned pages go to Mistral OCR.
+- **Multilingual NLP** — language detection (`langdetect`), sentence-aware chunking (`chonkie`), key facts (deadline, budget, country) with source evidence. A 150-page tender is processed in seconds.
 - **Vector search** — BGE-M3 embeddings (1024-dim) in Supabase `pgvector`, HNSW-indexed, `match_chunks` RPC.
-- **Compliance engine** — rules-based requirement evaluation with eligibility score and go/no-go recommendation.
+- **AI qualification** — requirements extracted from the tender itself, each marked met / unmet / to confirm with a reason; any unmet mandatory requirement means NO-GO. Manual overrides rescore the tender.
 - **RAG Q&A** — ask questions, get grounded answers with page/section citations.
-- **Response generation** — LLM drafts (`llama-3.3-70b` via Groq) organized by section, with citations.
+- **Response generation** — LLM drafts (`openai/gpt-oss-120b` via Groq, set with `GROQ_MODEL`) organized by section, with citations.
 - **DOCX export** — `python-docx`-generated submission document with metadata, sections, and footer.
 - **Async choreography** — RabbitMQ event pipeline linking OCR → NLP → Embedding → Compliance → Notification.
 - **Observability-ready** — health checks across Supabase, RabbitMQ, and Redis; live document status via WebSocket.
@@ -131,16 +131,16 @@ Documents flow through an asynchronous, event-driven pipeline. Each worker consu
 ingestion ──► document_uploaded
                    │
                    ▼
-             ocr (Mistral OCR) ──► ocr_complete
+             ocr (pypdf · Mistral OCR for scans) ──► ocr_complete
                    │
                    ▼
-             nlp (spaCy · chonkie · translate) ──► nlp_completed
+             nlp (chonkie · key facts) ──► nlp_completed
                    │
                    ▼
              embedding (BGE-M3 · 1024-dim) ──► embedding_complete
                    │
                    ▼
-             compliance (rules + score) ──► compliance_completed
+             compliance (LLM requirements + score) ──► compliance_completed
                    │
                    ▼
              notification (SendGrid)   ──► email on qualified tenders
@@ -164,9 +164,9 @@ Workers run as independent processes (`python -m src.services.<domain>.run_worke
 | **Frontend** | Next.js 16 (App Router), React, TypeScript, Tailwind CSS v4, shadcn/ui (Base UI), Lucide icons |
 | **Backend** | FastAPI (Python 3.11+), Uvicorn, Pydantic |
 | **AI / OCR** | Mistral OCR (`mistral-ocr-latest`) |
-| **AI / LLM** | Groq (`llama-3.3-70b-versatile`) |
+| **AI / LLM** | Groq (`openai/gpt-oss-120b` by default, `GROQ_MODEL` to change) |
 | **AI / Embeddings** | Hugging Face `BAAI/bge-m3` (1024-dim) via LangChain |
-| **NLP** | spaCy, Chonkie (chunking), langdetect, deep-translator |
+| **NLP** | Chonkie (chunking), langdetect, regex key-fact extraction |
 | **RAG** | LangChain + Supabase `pgvector` (`match_chunks` RPC, HNSW) |
 | **Database** | Supabase (Postgres 15 + pgvector) via PostgREST |
 | **Messaging** | RabbitMQ (`pika`) |
@@ -206,7 +206,7 @@ P2M-TAI/
 │   ├── supabase/migrations/          # 0001–0013 SQL migrations
 │   └── docker/                       # messaging + local supabase compose
 ├── docs/                             # architecture, roadmap, devops, testing
-├── docker-compose.app.yml
+├── docker-compose.yml                # full stack: API, 8 workers, web, RabbitMQ, Redis
 └── README.md
 ```
 
@@ -349,7 +349,9 @@ WS     /api/v1/live/documents                   Live document status stream
 
 ### Option 1 — Docker (full stack)
 ```bash
-docker compose -f docker-compose.app.yml up --build -d
+# 1. Start Supabase (local CLI: `supabase start`, or use a hosted project)
+# 2. Fill apps/api/.env from apps/api/.env.example
+docker compose up --build -d
 ```
 | Service | URL |
 |---------|-----|
@@ -358,7 +360,9 @@ docker compose -f docker-compose.app.yml up --build -d
 | API docs | http://localhost:8100/docs |
 | RabbitMQ UI | http://localhost:15672 (admin/admin) |
 
-> Workers are not part of the default compose file; start them separately for full pipeline processing.
+The compose file runs the API and all 8 pipeline workers (OCR, NLP, embedding, compliance, notification, RAG, LLM, export). They share one storage volume.
+
+> Supabase is not in the compose file: set `SUPABASE_URL` in `apps/api/.env` to a hosted project or a local Supabase CLI instance. A `localhost` URL is rewritten to `host.docker.internal` inside the containers.
 
 ### Option 2 — Local development
 ```bash
@@ -367,6 +371,10 @@ cd apps/api
 python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn src.app:app --reload --port 8100
+
+# Pipeline workers (one terminal each, from apps/api)
+python -m src.services.ocr.run_worker        # also: nlp, embedding, compliance,
+                                             # notification, rag, llm, export
 
 # Frontend (new terminal)
 cd apps/web

@@ -1,33 +1,51 @@
 import { api } from './client';
+import { getApiBaseUrl } from '@/lib/utils';
+import { toTender } from './normalize';
 import type { Tender, PaginatedResponse } from '@/types';
 
-export interface TendersListParams {
-  page?: number;
-  page_size?: number;
-  status?: string;
-  search?: string;
-}
-
-export async function getTenders(params?: TendersListParams): Promise<PaginatedResponse<Tender>> {
-  const response = await api.get<{ items: Tender[] }>('/documents', params as Record<string, string | number | undefined>);
-  const items = response.items ?? [];
-  return {
-    items,
-    total: items.length,
-    page: params?.page ?? 1,
-    page_size: params?.page_size ?? items.length,
-  };
+export async function getTenders(): Promise<PaginatedResponse<Tender>> {
+  const response = await api.get<{ items: unknown[] }>('/documents');
+  const items = (response.items ?? []).map(toTender);
+  items.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return { items, total: items.length };
 }
 
 export async function getTender(id: string): Promise<Tender> {
-  const response = await api.get<{ document: Tender }>(`/documents/${id}`);
-  return response.document;
+  const response = await api.get<{ document: unknown }>(`/documents/${id}`);
+  return toTender(response.document);
 }
 
-export async function uploadTender(formData: FormData): Promise<Tender> {
-  return api.upload<Tender>('/documents', formData);
+/** Uploads a tender file, reporting real upload progress (0-100). */
+export function uploadTender(file: File, onProgress?: (percent: number) => void): Promise<Tender> {
+  return new Promise((resolve, reject) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${getApiBaseUrl()}/documents`);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+    xhr.onload = () => {
+      let body: { document?: unknown; detail?: unknown } = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        // non-JSON error page
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && body.document) {
+        resolve(toTender(body.document));
+      } else {
+        const detail = typeof body.detail === 'string' ? body.detail : `Upload failed (HTTP ${xhr.status})`;
+        reject(new Error(detail));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Cannot reach the API. Is the backend running?'));
+    xhr.send(formData);
+  });
 }
 
 export async function deleteTender(id: string): Promise<void> {
-  return api.delete(`/documents/${id}`);
+  await api.delete(`/documents/${id}`);
 }

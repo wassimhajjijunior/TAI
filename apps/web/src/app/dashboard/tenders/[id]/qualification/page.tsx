@@ -1,99 +1,94 @@
 "use client";
 
-import { useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { ErrorState } from "@/components/ui/states";
+import {
+  getComplianceReport,
+  getComplianceScore,
+  runQualificationCheck,
+  updateRequirementStatus,
+} from "@/lib/api/compliance";
 import type { ComplianceRequirement, ComplianceScore } from "@/types";
-
-const mockRequirements: ComplianceRequirement[] = [
-  {
-    id: "1",
-    tender_id: "1",
-    clause: "4.1.1",
-    requirement: "Company must be registered for minimum 3 years",
-    status: "met",
-    evidence: "Business registration certificate dated 2021",
-    created_at: "2024-04-15T10:30:00Z",
-  },
-  {
-    id: "2",
-    tender_id: "1",
-    clause: "4.2.3",
-    requirement: "Annual turnover must exceed $5 million",
-    status: "met",
-    evidence: "Audited financial statements 2022-2023",
-    created_at: "2024-04-15T10:30:00Z",
-  },
-  {
-    id: "3",
-    tender_id: "1",
-    clause: "5.1.2",
-    requirement: "ISO 27001 certification required",
-    status: "met",
-    evidence: "Certificate valid until 2026",
-    created_at: "2024-04-15T10:30:00Z",
-  },
-  {
-    id: "4",
-    tender_id: "1",
-    clause: "6.3.1",
-    requirement: "Local presence in target country",
-    status: "review",
-    evidence: "Office lease agreement under review",
-    created_at: "2024-04-15T10:30:00Z",
-  },
-  {
-    id: "5",
-    tender_id: "1",
-    clause: "7.2.4",
-    requirement: "Previous experience with similar projects",
-    status: "met",
-    evidence: "3 completed projects in last 2 years",
-    created_at: "2024-04-15T10:30:00Z",
-  },
-  {
-    id: "6",
-    tender_id: "1",
-    clause: "8.1.1",
-    requirement: "Professional indemnity insurance $10M",
-    status: "unmet",
-    evidence: "Current coverage $2M - needs upgrade",
-    created_at: "2024-04-15T10:30:00Z",
-  },
-];
-
-const mockScore: ComplianceScore = {
-  id: "1",
-  eligibility_score: 83.3,
-  total_requirements: 6,
-  met_requirements: 4,
-  recommendation: "Meets 83% of compliance requirements",
-  go_no_go: "go",
-};
 
 export default function QualificationPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const [requirements] = useState<ComplianceRequirement[]>(mockRequirements);
-  const [score] = useState<ComplianceScore>(mockScore);
+  const { id } = use(params);
+  const [requirements, setRequirements] = useState<ComplianceRequirement[]>([]);
+  const [score, setScore] = useState<ComplianceScore | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [runningCheck, setRunningCheck] = useState(false);
   const [updating, setUpdating] = useState<string | null>(null);
 
+  const load = useCallback(async () => {
+    try {
+      const [report, newScore] = await Promise.all([getComplianceReport(id), getComplianceScore(id)]);
+      setRequirements(report.requirements);
+      setScore(newScore);
+      const rawWarnings = report.report?.warnings;
+      setWarnings(Array.isArray(rawWarnings) ? rawWarnings.map(String) : []);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load qualification");
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
   const handleRunCheck = async () => {
     setRunningCheck(true);
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    setRunningCheck(false);
+    setActionError(null);
+    try {
+      await runQualificationCheck(id);
+      await load();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Qualification check failed");
+    } finally {
+      setRunningCheck(false);
+    }
   };
 
   const handleStatusUpdate = async (requirementId: string, status: "met" | "unmet" | "review") => {
     setUpdating(requirementId);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    setUpdating(null);
+    setActionError(null);
+    try {
+      await updateRequirementStatus(id, requirementId, status);
+      // The backend recomputes the score and GO / NO-GO after each override.
+      await load();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to update requirement");
+    } finally {
+      setUpdating(null);
+    }
   };
+
+  if (loading) {
+    return (
+      <div className="flex justify-center py-12">
+        <Spinner size="lg" />
+      </div>
+    );
+  }
+  if (error) {
+    return <ErrorState message={error} retry={() => void load()} />;
+  }
+
+  const unmetCount = requirements.filter((req) => req.status === "unmet").length;
+  const toConfirmCount = requirements.filter((req) => req.status === "review").length;
 
   const getStatusVariant = (status: string) => {
     switch (status) {
@@ -115,7 +110,13 @@ export default function QualificationPage({
           <h1 className="text-2xl font-extrabold font-headline tracking-tight text-[#131B2E]">
             Compliance Qualification
           </h1>
-          <p className="text-[#434655] mt-1">Review and manage compliance requirements</p>
+          <p className="text-[#434655] mt-1">
+            Eligibility checked against your{" "}
+            <Link href="/dashboard/company/profile" className="text-[#004AC6] font-semibold hover:underline">
+              company profile
+            </Link>
+            . Update the profile, then re-run the check.
+          </p>
         </div>
         <Button variant="primary" onClick={handleRunCheck} disabled={runningCheck}>
           {runningCheck ? (
@@ -134,11 +135,15 @@ export default function QualificationPage({
         </Button>
       </div>
 
+      {actionError && (
+        <div className="p-4 bg-[#FFDAD6] text-[#BA1A1A] rounded-xl text-sm">{actionError}</div>
+      )}
+
       {score && (
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <Card>
             <CardContent className="p-4 text-center">
-              <p className="text-3xl font-bold text-[#131B2E]">{score.eligibility_score != null ? Math.round(score.eligibility_score) : "—"}%</p>
+              <p className="text-3xl font-bold text-[#131B2E]">{score.eligibility_score != null ? `${Math.round(score.eligibility_score)}%` : "—"}</p>
               <p className="text-[10px] uppercase tracking-wider font-bold text-[#737686] mt-1">Compliance Score</p>
             </CardContent>
           </Card>
@@ -150,8 +155,10 @@ export default function QualificationPage({
           </Card>
           <Card>
             <CardContent className="p-4 text-center">
-              <p className="text-3xl font-bold text-[#BA1A1A]">{score.total_requirements - score.met_requirements}</p>
-              <p className="text-[10px] uppercase tracking-wider font-bold text-[#737686] mt-1">Unmet</p>
+              <p className="text-3xl font-bold text-[#BA1A1A]">{unmetCount}</p>
+              <p className="text-[10px] uppercase tracking-wider font-bold text-[#737686] mt-1">
+                Unmet · {toConfirmCount} to confirm
+              </p>
             </CardContent>
           </Card>
           <Card>
@@ -172,7 +179,8 @@ export default function QualificationPage({
         <div className="divide-y divide-[#C3C6D7]/20">
           {requirements.length === 0 ? (
             <div className="p-6 text-center text-[#434655]">
-              No compliance requirements found. Run a qualification check to analyze the tender.
+              No requirements yet. They appear once the tender has been analysed. If the analysis
+              is finished, run the check again.
             </div>
           ) : (
             requirements.map((req) => (
@@ -181,13 +189,17 @@ export default function QualificationPage({
                   <div className="flex-1">
                     <div className="flex items-center gap-2 mb-1">
                       <Badge variant={getStatusVariant(req.status)}>
-                        {req.status}
+                        {req.status === "review" ? "to confirm" : req.status}
                       </Badge>
+                      {req.mandatory && <Badge variant="error">mandatory</Badge>}
+                      <span className="text-[10px] uppercase tracking-wider font-bold text-[#737686]">
+                        {req.category}
+                      </span>
                     </div>
-                    <p className="text-sm font-semibold text-[#131B2E] mb-1">{req.clause}</p>
-                    <p className="text-sm text-[#434655]">{req.requirement}</p>
+                    <p className="text-sm font-semibold text-[#131B2E]">{req.requirement}</p>
+                    {req.clause && <p className="text-xs text-[#737686] mt-1">Source: {req.clause}</p>}
                     {req.evidence && (
-                      <p className="text-xs text-[#737686] mt-2 italic">Evidence: {req.evidence}</p>
+                      <p className="text-xs text-[#434655] mt-2 italic">Why: {req.evidence}</p>
                     )}
                   </div>
                   <div className="flex gap-2">
@@ -213,7 +225,7 @@ export default function QualificationPage({
                       onClick={() => handleStatusUpdate(req.id, "review")}
                       disabled={updating === req.id}
                     >
-                      Review
+                      To confirm
                     </Button>
                   </div>
                 </div>
@@ -222,6 +234,21 @@ export default function QualificationPage({
           )}
         </div>
       </Card>
+
+      {warnings.length > 0 && (
+        <Card>
+          <CardContent>
+            <h2 className="font-headline text-lg font-bold text-[#131B2E] mb-2">Notes</h2>
+            <ul className="list-disc pl-5 space-y-1">
+              {warnings.map((warning) => (
+                <li key={warning} className="text-sm text-[#434655]">
+                  {warning.replace(/^Missing entity: /, "")}
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

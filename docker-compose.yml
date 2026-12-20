@@ -1,0 +1,134 @@
+# Full P2M-TAI stack: RabbitMQ, Redis, API, the 8 pipeline workers, and the web app.
+#
+#   docker compose up --build
+#
+# Supabase runs outside this file (a hosted project, or Supabase CLI locally).
+# SUPABASE_URL comes from apps/api/.env. A localhost URL is rewritten to
+# host.docker.internal inside the containers (RUNNING_IN_DOCKER=1).
+
+# The api service builds the image; the workers reuse it (building it once
+# per service in parallel makes the builds collide).
+x-python-service: &python-service
+  image: p2m-api:local
+  pull_policy: never
+  restart: unless-stopped
+  env_file:
+    - ./apps/api/.env
+  environment: &python-env
+    RUNNING_IN_DOCKER: "1"
+    RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672/%2F
+    REDIS_URL: redis://redis:6379/0
+    API_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+    WEB_BASE_URL: http://localhost:3000
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  volumes:
+    # Uploaded files and OCR/response/export artifacts, shared by the API and the workers.
+    - storage_data:/app/storage
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: p2m-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbit_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: p2m-redis
+    restart: unless-stopped
+    ports:
+      - "6400:6379"
+    volumes:
+      - redis_data:/data
+
+  api:
+    <<: *python-service
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    pull_policy: build
+    container_name: p2m-api
+    ports:
+      - "8100:8100"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker-ocr:
+    <<: *python-service
+    container_name: p2m-worker-ocr
+    command: ["python", "-m", "src.services.ocr.run_worker"]
+
+  worker-nlp:
+    <<: *python-service
+    container_name: p2m-worker-nlp
+    command: ["python", "-m", "src.services.nlp.run_worker"]
+
+  worker-embedding:
+    <<: *python-service
+    container_name: p2m-worker-embedding
+    command: ["python", "-m", "src.services.embedding.run_worker"]
+
+  worker-compliance:
+    <<: *python-service
+    container_name: p2m-worker-compliance
+    command: ["python", "-m", "src.services.compliance.run_worker"]
+
+  worker-notification:
+    <<: *python-service
+    container_name: p2m-worker-notification
+    command: ["python", "-m", "src.services.notification.run_worker"]
+
+  worker-rag:
+    <<: *python-service
+    container_name: p2m-worker-rag
+    command: ["python", "-m", "src.services.rag.run_worker"]
+
+  worker-llm:
+    <<: *python-service
+    container_name: p2m-worker-llm
+    command: ["python", "-m", "src.services.llm.run_worker"]
+
+  worker-export:
+    <<: *python-service
+    container_name: p2m-worker-export
+    command: ["python", "-m", "src.services.export.run_worker"]
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        # Used by the browser, which runs on the host, so it targets localhost.
+        NEXT_PUBLIC_API_URL: http://localhost:8100
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-http://127.0.0.1:54321}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+    container_name: p2m-web
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  rabbit_data:
+  redis_data:
+  storage_data:
