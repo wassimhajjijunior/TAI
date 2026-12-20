@@ -5,7 +5,7 @@ from ...core import document_repository
 from ...core.pipeline_events import EVENT_EMBEDDING_COMPLETE, QUEUE_EMBEDDING, build_event
 from ...core.rabbitmq import consume, publish_event
 from .constants import DEFAULT_TENANT_ID, EMBEDDING_BATCH_SIZE, EMBEDDING_DIMENSION
-from .hf_client import request_embeddings
+from .client import request_embeddings
 from .utils import batch
 
 

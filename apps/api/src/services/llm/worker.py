@@ -170,7 +170,7 @@ def process_generation_manual(
     if not chunks:
         raise RuntimeError(f"No chunks found for document: {document_id}")
 
-    from ..embedding.hf_client import request_embeddings
+    from ..embedding.client import request_embeddings
 
     query = build_draft_query(document_id, query)
     query_embeddings = request_embeddings([query])

@@ -22,7 +22,7 @@ def auto_generate_enabled() -> bool:
 
 
 def _load_embedding_client():
-    from ..embedding.hf_client import request_embeddings
+    from ..embedding.client import request_embeddings
 
     return request_embeddings
 
