@@ -175,7 +175,7 @@ def retrieve_context_for_query(
     if query_embedding is not None:
         resolved_query_embedding = query_embedding
     elif embedding_client is None:
-        from ..embedding.hf_client import request_embeddings
+        from ..embedding.client import request_embeddings
 
         embeddings = request_embeddings([query])
         resolved_query_embedding = embeddings[0]

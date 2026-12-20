@@ -20,7 +20,7 @@ RAG_ENDPOINTS = [
 def rag_query(
     payload: dict[str, object], tenant_id: str | None = None
 ) -> dict[str, object]:
-    from ..services.embedding.hf_client import request_embeddings
+    from ..services.embedding.client import request_embeddings
     from ..services.rag.client import search_similar_chunks
 
     document_id = str(payload.get("document_id", ""))
