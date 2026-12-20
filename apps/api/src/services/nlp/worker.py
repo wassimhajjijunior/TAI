@@ -11,8 +11,6 @@ from .constants import (
 )
 from .metadata import build_chunk_metadata, build_metadata
 from .text_utils import clean_text_preserve_structure
-from .translation import translate_chunks_to_english
-
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +61,6 @@ def process_ocr_complete(event_payload: dict[str, Any]) -> None:
   cleaned_text = clean_text_preserve_structure(ocr_text)
   language, lang_confidence = detect_language(cleaned_text)
   chunks = build_chonkie_chunks(cleaned_text, MAX_CHUNK_TOKENS)
-  translated_chunks = translate_chunks_to_english(chunks, language)
   chunk_metadata = build_chunk_metadata(chunks)
   metadata = build_metadata(chunks, language, lang_confidence)
 
@@ -72,7 +69,7 @@ def process_ocr_complete(event_payload: dict[str, Any]) -> None:
     document_repository.replace_document_chunks(
       document_id,
       chunk_texts,
-      translated_chunks,
+      [],
       chunk_metadata,
     )
   except Exception as error:
