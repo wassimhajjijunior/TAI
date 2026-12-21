@@ -3,6 +3,7 @@ from typing import Mapping
 from fastapi import HTTPException
 
 from ..core import document_repository
+from ..core.auth import CurrentTenant
 
 COMPLIANCE_ENDPOINTS = [
     "GET /api/v1/documents/{id}/compliance",
@@ -12,7 +13,6 @@ COMPLIANCE_ENDPOINTS = [
 ]
 
 
-DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001"
 RECOMMENDATION_TO_GO_NO_GO = {"eligible": "go", "not_eligible": "no-go", "review_required": "review"}
 
 
@@ -41,8 +41,8 @@ def _transform_requirement(
     }
 
 
-def get_document_compliance(document_id: str) -> dict[str, object]:
-    document = document_repository.get_document(document_id, DEFAULT_TENANT_ID)
+def get_document_compliance(document_id: str, tenant: CurrentTenant) -> dict[str, object]:
+    document = document_repository.get_document(document_id, tenant.tenant_id)
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
 
@@ -68,8 +68,8 @@ def get_document_compliance(document_id: str) -> dict[str, object]:
     }
 
 
-def get_compliance_score(document_id: str) -> dict[str, object]:
-    document = document_repository.get_document(document_id, DEFAULT_TENANT_ID)
+def get_compliance_score(document_id: str, tenant: CurrentTenant) -> dict[str, object]:
+    document = document_repository.get_document(document_id, tenant.tenant_id)
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
     report = document_repository.get_compliance_report(document_id)
@@ -93,8 +93,9 @@ def update_compliance_requirement(
     document_id: str,
     requirement_id: str,
     payload: dict[str, object],
+    tenant: CurrentTenant,
 ) -> dict[str, object]:
-    document = document_repository.get_document(document_id, DEFAULT_TENANT_ID)
+    document = document_repository.get_document(document_id, tenant.tenant_id)
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
     status = str(payload.get("status", ""))
@@ -111,18 +112,18 @@ def update_compliance_requirement(
     return _transform_requirement(updated, document_id)
 
 
-def run_compliance_check(document_id: str) -> dict[str, object]:
+def run_compliance_check(document_id: str, tenant: CurrentTenant) -> dict[str, object]:
     """Re-evaluate the tender against the current company profile (e.g. after editing it)."""
     from ..services.compliance.engine import evaluate_and_store
 
-    document = document_repository.get_document(document_id, DEFAULT_TENANT_ID)
+    document = document_repository.get_document(document_id, tenant.tenant_id)
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
     if not document.chunk_count and not document_repository.list_document_chunks(document_id):
         raise HTTPException(
             status_code=409, detail="The document has not been indexed yet. Wait for processing to finish."
         )
-    evaluate_and_store(document_id, DEFAULT_TENANT_ID)
+    evaluate_and_store(document_id, tenant.tenant_id)
     return get_compliance_score(document_id)
 
 

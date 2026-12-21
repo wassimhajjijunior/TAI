@@ -97,12 +97,60 @@ def _get_client():
 
 
 def ensure_tenant_exists(tenant_id: str) -> None:
+    """Create the tenant row if it is missing; never rename an existing one."""
     client = _get_client()
     tenant: TenantRow = {
         "id": tenant_id,
         "name": "Default Tenant",
     }
-    client.table("tenants").upsert(tenant).execute()
+    client.table("tenants").upsert(tenant, ignore_duplicates=True).execute()
+
+
+@dataclass(frozen=True)
+class TenantMembership:
+    tenant_id: str
+    tenant_name: str
+    role: str
+
+
+def get_tenant_membership(user_id: str) -> TenantMembership | None:
+    client = _get_client()
+    result = (
+        client.table("tenant_members")
+        .select("tenant_id,role,tenants(name)")
+        .eq("user_id", user_id)
+        .maybe_single()
+        .execute()
+    )
+    row = getattr(result, "data", None) if result is not None else None
+    if not isinstance(row, dict) or not row.get("tenant_id"):
+        return None
+    tenant = row.get("tenants")
+    name = tenant.get("name") if isinstance(tenant, dict) else None
+    return TenantMembership(
+        tenant_id=str(row["tenant_id"]),
+        tenant_name=str(name or "Workspace"),
+        role=str(row.get("role") or "member"),
+    )
+
+
+def create_tenant_for_user(user_id: str, company_name: str) -> TenantMembership:
+    """Fallback for users created before the sign-up trigger existed (migration 0016)."""
+    client = _get_client()
+    tenant_id = str(uuid4())
+    client.table("tenants").insert({"id": tenant_id, "name": company_name}).execute()
+    try:
+        client.table("tenant_members").insert(
+            {"user_id": user_id, "tenant_id": tenant_id, "role": "owner"}
+        ).execute()
+    except Exception:
+        # A concurrent request created the membership first: keep that one.
+        client.table("tenants").delete().eq("id", tenant_id).execute()
+        existing = get_tenant_membership(user_id)
+        if existing is None:
+            raise
+        return existing
+    return TenantMembership(tenant_id=tenant_id, tenant_name=company_name, role="owner")
 
 
 def _to_record(row: dict[str, object]) -> DocumentRecord:

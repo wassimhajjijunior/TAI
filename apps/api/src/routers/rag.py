@@ -4,7 +4,8 @@ from fastapi import HTTPException
 
 from ..core import document_repository
 from ..core.llm_config import groq_model
-from ..services.ingestion.constants import DEFAULT_TENANT_ID
+from ..core.access import require_document
+from ..core.auth import CurrentTenant
 
 logger = logging.getLogger(__name__)
 
@@ -17,9 +18,7 @@ RAG_ENDPOINTS = [
 
 # Plain `def` (not async): runs in a worker thread so the embedding + LLM calls
 # don't block the event loop.
-def rag_query(
-    payload: dict[str, object], tenant_id: str | None = None
-) -> dict[str, object]:
+def rag_query(payload: dict[str, object], tenant: CurrentTenant) -> dict[str, object]:
     from ..services.rag.question_retrieval import (
         document_language,
         retrieve_for_question,
@@ -42,11 +41,7 @@ def rag_query(
     if not query:
         raise HTTPException(status_code=400, detail="query is required")
 
-    tenant_id = tenant_id or str(payload.get("tenant_id", "")) or DEFAULT_TENANT_ID
-
-    document = document_repository.get_document(document_id, tenant_id)
-    if document is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+    document = require_document(document_id, tenant)
 
     chunks = retrieve_for_question(
         document_id=document_id,
@@ -118,11 +113,13 @@ def rag_query(
     }
 
 
-def get_rag_history(document_id: str) -> dict[str, list[dict[str, object]]]:
+def get_rag_history(document_id: str, tenant: CurrentTenant) -> dict[str, list[dict[str, object]]]:
+    require_document(document_id, tenant)
     return {"messages": document_repository.list_rag_messages(document_id)}
 
 
-def clear_rag_history(document_id: str) -> dict[str, str]:
+def clear_rag_history(document_id: str, tenant: CurrentTenant) -> dict[str, str]:
+    require_document(document_id, tenant)
     document_repository.clear_rag_messages(document_id)
     return {"status": "cleared"}
 

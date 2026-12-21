@@ -2,6 +2,10 @@
 
 Usage (API must be running):
     python apps/api/scripts/smoke_test.py path/to/tender.pdf [--api http://localhost:8100]
+        [--email demo@example.com --password tai-demo-2026]
+
+Signs in through Supabase Auth first (SUPABASE_URL / SUPABASE_ANON_KEY from apps/api/.env), so the
+document lands in that user's workspace. Defaults to the shared demo account.
 
 Uses only the standard library, so it runs without installing anything.
 """
@@ -9,6 +13,7 @@ Uses only the standard library, so it runs without installing anything.
 import argparse
 import json
 import mimetypes
+import os
 import sys
 import time
 import urllib.error
@@ -16,13 +21,19 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src.core.env import load_local_env_if_present
+
+_auth_headers: dict[str, str] = {}
+
 DONE_STATUSES = {"compliance_completed", "generation_complete", "export_complete"}
 TIMEOUT_SECONDS = 600
 POLL_SECONDS = 3
 
 
 def _request(method: str, url: str, body: bytes | None = None, headers: dict[str, str] | None = None) -> dict:
-    request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
+    request = urllib.request.Request(url, data=body, method=method, headers={**_auth_headers, **(headers or {})})
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             return json.loads(response.read() or b"{}")
@@ -45,12 +56,33 @@ def _upload(api: str, pdf: Path) -> dict:
     return _request("POST", f"{api}/api/v1/documents", body, headers)
 
 
+def _sign_in(email: str, password: str) -> None:
+    load_local_env_if_present()
+    supabase_url = os.getenv("SUPABASE_URL", "http://localhost:8000").replace("host.docker.internal", "localhost")
+    anon_key = os.getenv("SUPABASE_ANON_KEY", "")
+    if not anon_key:
+        raise SystemExit("FAIL  SUPABASE_ANON_KEY is not set (apps/api/.env)")
+    session = _request(
+        "POST",
+        f"{supabase_url.rstrip('/')}/auth/v1/token?grant_type=password",
+        json.dumps({"email": email, "password": password}).encode(),
+        {"Content-Type": "application/json", "apikey": anon_key},
+    )
+    _auth_headers["Authorization"] = f"Bearer {session['access_token']}"
+    print(f"signed in: {email}")
+
+
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # answers contain non-cp1252 characters on Windows consoles
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("pdf", type=Path)
     parser.add_argument("--api", default="http://localhost:8100")
+    parser.add_argument("--email", default=os.getenv("SMOKE_EMAIL", "demo@example.com"))
+    parser.add_argument("--password", default=os.getenv("SMOKE_PASSWORD", "tai-demo-2026"))
     args = parser.parse_args()
     api = args.api.rstrip("/")
+    _sign_in(args.email, args.password)
 
     if not args.pdf.is_file():
         print(f"FAIL  file not found: {args.pdf}")

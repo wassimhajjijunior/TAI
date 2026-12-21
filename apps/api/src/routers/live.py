@@ -3,28 +3,42 @@ import json
 import logging
 from typing import Any
 
+from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
+
 from ..core import document_repository
+from ..core.auth import tenant_from_token
 
-
-DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001"
 logger = logging.getLogger(__name__)
 
+# Browsers cannot set headers on a websocket, so the access token comes as ?access_token=...
+_POLICY_VIOLATION = 1008
 
-def serialize_documents() -> list[dict[str, object]]:
+
+def serialize_documents(tenant_id: str) -> list[dict[str, object]]:
   return [
     document_repository.to_dict(item)
-    for item in document_repository.list_documents(DEFAULT_TENANT_ID)
+    for item in document_repository.list_documents(tenant_id)
   ]
 
 
 async def websocket_documents(websocket: Any) -> None:
+  token = str(websocket.query_params.get("access_token", "")).strip()
+  try:
+    tenant = await run_in_threadpool(tenant_from_token, token) if token else None
+  except HTTPException:
+    tenant = None
+  if tenant is None:
+    await websocket.close(code=_POLICY_VIOLATION)
+    return
+
   await websocket.accept()
   previous_payload = ""
 
   try:
     initial_message = {
       "type": "documents.updated",
-      "items": serialize_documents(),
+      "items": await run_in_threadpool(serialize_documents, tenant.tenant_id),
     }
     await websocket.send_json(initial_message)
     previous_payload = json.dumps(initial_message, sort_keys=True, ensure_ascii=False)
@@ -33,7 +47,7 @@ async def websocket_documents(websocket: Any) -> None:
       await asyncio.sleep(1.5)
       message = {
         "type": "documents.updated",
-        "items": serialize_documents(),
+        "items": await run_in_threadpool(serialize_documents, tenant.tenant_id),
       }
       serialized = json.dumps(message, sort_keys=True, ensure_ascii=False)
       if serialized != previous_payload:

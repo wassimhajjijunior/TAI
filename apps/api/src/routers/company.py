@@ -2,6 +2,7 @@ from importlib import import_module
 from typing import Any
 
 from ..core import document_repository
+from ..core.auth import CurrentTenant
 
 
 fastapi_module = import_module("fastapi")
@@ -15,24 +16,23 @@ COMPANY_ENDPOINTS = [
 ]
 
 
-DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001"
 
 
-def get_company_profile() -> dict[str, object]:
-  profile_row = document_repository.get_company_profile(DEFAULT_TENANT_ID)
+def get_company_profile(tenant: CurrentTenant) -> dict[str, object]:
+  profile_row = document_repository.get_company_profile(tenant.tenant_id)
   if profile_row is None:
     return {"profile": {}}
   return {"profile": profile_row["profile"]}
 
 
-def update_company_profile(payload: dict[str, Any] = Body(...)) -> dict[str, object]:
+def update_company_profile(tenant: CurrentTenant, payload: dict[str, Any] = Body(...)) -> dict[str, object]:
   profile_value = payload.get("profile")
   if isinstance(profile_value, dict):
     profile = {str(key): value for key, value in profile_value.items()}
   else:
     profile = {str(key): value for key, value in payload.items()}
 
-  stored = document_repository.upsert_company_profile(DEFAULT_TENANT_ID, profile)
+  stored = document_repository.upsert_company_profile(tenant.tenant_id, profile)
   return {
     "status": "updated",
     "profile": stored["profile"],
