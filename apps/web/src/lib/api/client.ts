@@ -36,6 +36,9 @@ async function handleResponse<T>(response: Response): Promise<T> {
     } else if (Array.isArray(detail)) {
       // FastAPI validation errors: [{ loc, msg, ... }]
       message = detail.map((item) => (item && typeof item === 'object' && 'msg' in item ? String(item.msg) : String(item))).join('; ');
+    } else if (detail && typeof detail === 'object' && 'message' in detail) {
+      // API domain errors: { message, code, field }
+      message = String(detail.message);
     }
     throw new Error(message);
   }

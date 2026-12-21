@@ -80,8 +80,8 @@ export default function ExportsPage({ params }: { params: Promise<{ id: string }
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold font-headline tracking-tight text-ink">Export Documents</h1>
-        <p className="text-ink-2 mt-1">Download your response as an editable Word document</p>
+        <h2 className="font-display text-xl font-semibold text-ink">Exports</h2>
+        <p className="text-ink-2 mt-1">Download your response as an editable Word document.</p>
       </div>
 
       {actionError && (

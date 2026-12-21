@@ -3,7 +3,6 @@
 import { use } from "react";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ErrorState } from "@/components/ui/states";
@@ -11,7 +10,7 @@ import { useApi } from "@/hooks/use-api";
 import { useTender } from "@/hooks/use-tender";
 import { getComplianceScore } from "@/lib/api/compliance";
 import { STAGE_DESCRIPTIONS, TENDER_STAGES } from "@/lib/api/normalize";
-import { formatBytes, formatDateTime, getStatusLabel, getStatusVariant } from "@/lib/utils";
+import { formatBytes, formatDateTime, getStatusLabel } from "@/lib/utils";
 import type { Tender } from "@/types";
 
 const ANALYSIS_DONE = new Set(["qualified", "generating", "completed"]);
@@ -159,22 +158,16 @@ export default function TenderOverviewPage({ params }: { params: Promise<{ id: s
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-start gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold font-headline tracking-tight text-ink break-all">
-            {tender.filename}
-          </h1>
-          <div className="flex items-center gap-4 mt-2">
-            <Badge variant={getStatusVariant(tender.status)}>
-              {processing && <Spinner size="sm" className="mr-1" />}
-              {getStatusLabel(tender.status)}
-            </Badge>
+          <h2 className="font-display text-xl font-semibold text-ink">Overview</h2>
+          <div className="flex flex-wrap items-center gap-4 mt-1">
             <span className="text-sm text-ink-3">Uploaded {formatDateTime(tender.created_at)}</span>
             {tender.file_size ? <span className="text-sm text-ink-3">{formatBytes(tender.file_size)}</span> : null}
           </div>
         </div>
         {analysisDone && (
-          <div className="flex gap-3 shrink-0">
+          <div className="flex flex-wrap gap-3 shrink-0">
             <Link href={`/dashboard/tenders/${id}/ask`}>
               <Button variant="secondary" size="sm">Ask a question</Button>
             </Link>

@@ -105,11 +105,11 @@ export default function QualificationPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-extrabold font-headline tracking-tight text-ink">
-            Compliance Qualification
-          </h1>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0 flex-1 basis-72">
+          <h2 className="font-display text-xl font-semibold text-ink">
+            Compliance qualification
+          </h2>
           <p className="text-ink-2 mt-1">
             Eligibility checked against your{" "}
             <Link href="/dashboard/company/profile" className="text-brand font-semibold hover:underline">
@@ -122,14 +122,14 @@ export default function QualificationPage({
           {runningCheck ? (
             <>
               <Spinner size="sm" className="mr-2" />
-              Running Check...
+              Running the check…
             </>
           ) : (
             <>
               <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
-              Re-run Qualification Check
+              Re-run the check
             </>
           )}
         </Button>
@@ -140,7 +140,7 @@ export default function QualificationPage({
       )}
 
       {score && (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           <Card>
             <CardContent className="p-4 text-center">
               <p className="text-3xl font-bold text-ink">{score.eligibility_score != null ? `${Math.round(score.eligibility_score)}%` : "—"}</p>
@@ -185,9 +185,9 @@ export default function QualificationPage({
           ) : (
             requirements.map((req) => (
               <div key={req.id} className="p-4 hover:bg-brand-softer transition-colors">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 flex flex-wrap items-center gap-2">
                       <Badge variant={getStatusVariant(req.status)}>
                         {req.status === "review" ? "to confirm" : req.status}
                       </Badge>
@@ -202,7 +202,7 @@ export default function QualificationPage({
                       <p className="text-xs text-ink-2 mt-2 italic">Why: {req.evidence}</p>
                     )}
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex shrink-0 flex-wrap gap-2">
                     <Button
                       variant={req.status === "met" ? "primary" : "secondary"}
                       size="sm"

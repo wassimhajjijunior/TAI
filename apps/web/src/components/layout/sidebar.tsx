@@ -2,7 +2,7 @@
 
 import { Activity, Building2, ChevronsLeft, FolderOpen, LayoutDashboard, LogOut, Plus } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useSession } from "@/components/auth/session-provider";
 import { Logo, LogoMark } from "@/components/brand/logo";
@@ -52,13 +52,12 @@ export function NavLinks({ collapsed = false, onNavigate }: { collapsed?: boolea
 export function UserCard({ collapsed = false }: { collapsed?: boolean }) {
   const { user, signOut } = useSession();
   const { workspace } = useWorkspace();
-  const router = useRouter();
   const email = user?.email ?? "";
   const initials = (workspace?.tenant.name || email || "?").slice(0, 2).toUpperCase();
 
   async function handleSignOut() {
+    // RequireAuth sees the session end and routes to /login?reason=signed-out.
     await signOut();
-    router.replace("/login?reason=signed-out");
   }
 
   return (

@@ -151,12 +151,10 @@ export default function ResponsePage({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold font-headline tracking-tight text-ink">
-            Draft Responses
-          </h1>
-          <p className="text-ink-2 mt-1">AI drafts grounded in the tender, ready to edit and export</p>
+          <h2 className="font-display text-xl font-semibold text-ink">Response draft</h2>
+          <p className="text-ink-2 mt-1">Drafts grounded in the tender, ready to edit and export.</p>
         </div>
         <Button variant="primary" onClick={() => void handleGenerate()} disabled={generating}>
           {generating ? (

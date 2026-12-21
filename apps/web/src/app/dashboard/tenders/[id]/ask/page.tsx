@@ -79,17 +79,18 @@ export default function AskPage({
   }, [id]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Only once there is a conversation, and only inside the chat panel: scrolling the window on
+    // page load pushed the tender header out of view.
+    if (messages.length === 0 && !querying) return;
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages, querying]);
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold font-headline tracking-tight text-ink">
-            Ask the Assistant
-          </h1>
-          <p className="text-ink-2 mt-1">Query the tender document using AI-powered RAG</p>
+          <h2 className="font-display text-xl font-semibold text-ink">Ask the tender</h2>
+          <p className="text-ink-2 mt-1">Answers in English or French, each one cited to the clause it comes from.</p>
         </div>
         {messages.length > 0 && (
           <Button variant="ghost" size="sm" onClick={() => void handleClearHistory()}>

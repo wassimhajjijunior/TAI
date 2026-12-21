@@ -39,7 +39,7 @@ type RootLayoutProps = {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html lang="en" className={cn("font-sans", display.variable, plexSans.variable, plexMono.variable)}>
+    <html lang="en" data-scroll-behavior="smooth" className={cn("font-sans", display.variable, plexSans.variable, plexMono.variable)}>
       <body className="min-h-screen bg-background">{children}</body>
     </html>
   );

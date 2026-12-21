@@ -10,6 +10,8 @@ type SessionState = {
   session: Session | null;
   user: User | null;
   loading: boolean;
+  /** True after an explicit sign-out, so the gate can say so instead of asking to log in again. */
+  signedOut: boolean;
   signOut: () => Promise<void>;
 };
 
@@ -18,6 +20,7 @@ const SessionContext = createContext<SessionState | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [signedOut, setSignedOut] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -43,12 +46,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await supabaseClient.auth.signOut();
+    setSignedOut(true);
     setSession(null);
   }, []);
 
   const value = useMemo(
-    () => ({ session, user: session?.user ?? null, loading, signOut }),
-    [session, loading, signOut],
+    () => ({ session, user: session?.user ?? null, loading, signedOut, signOut }),
+    [session, loading, signedOut, signOut],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
@@ -64,15 +68,14 @@ export function useSession(): SessionState {
 
 /** Client-side gate for the app. The API enforces access with a 401 on its own; this only routes the user. */
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { session, loading } = useSession();
+  const { session, loading, signedOut } = useSession();
   const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
-    if (!loading && !session) {
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
-    }
-  }, [loading, session, router, pathname]);
+    if (loading || session) return;
+    router.replace(signedOut ? "/login?reason=signed-out" : `/login?next=${encodeURIComponent(pathname)}`);
+  }, [loading, session, signedOut, router, pathname]);
 
   if (loading || !session) {
     return (

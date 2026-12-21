@@ -1,17 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 
-function getRequiredEnv(name: "NEXT_PUBLIC_SUPABASE_URL" | "NEXT_PUBLIC_SUPABASE_ANON_KEY"): string {
-  const value = process.env[name];
-  if (!value) {
-    if (name === "NEXT_PUBLIC_SUPABASE_URL") {
-      return "http://127.0.0.1:54321";
-    }
-    return "replace-with-local-anon-key";
-  }
-  return value;
-}
-
-const supabaseUrl = getRequiredEnv("NEXT_PUBLIC_SUPABASE_URL");
-const supabaseAnonKey = getRequiredEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY");
+// Next.js inlines NEXT_PUBLIC_* values into the browser bundle only when they are written out
+// literally (process.env.NEXT_PUBLIC_X). A dynamic lookup such as process.env[name] stays
+// undefined in the browser, which silently pointed every sign-in at the fallback URL.
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "http://localhost:8000";
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "replace-with-local-anon-key";
 
 export const supabaseClient = createClient(supabaseUrl, supabaseAnonKey);

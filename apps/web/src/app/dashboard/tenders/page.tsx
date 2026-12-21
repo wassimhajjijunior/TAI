@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
@@ -43,20 +44,17 @@ export default function TendersPage() {
   return (
     <div className="space-y-6">
       {ConfirmDialog}
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold font-headline tracking-tight text-ink">
-            Tender Library
-          </h1>
-          <p className="text-ink-2 mt-1">Manage and track all your tender documents</p>
+          <p className="font-mono text-xs uppercase tracking-[0.16em] text-ink-3">Workspace</p>
+          <h1 className="mt-1 font-display text-3xl font-bold text-ink sm:text-4xl">Tenders</h1>
+          <p className="mt-1 text-ink-2">Every tender you uploaded, with its reading status and verdict.</p>
         </div>
-        <Link href="/dashboard/tenders/new">
-          <Button variant="primary">
-            <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-            </svg>
-            Upload Tender
-          </Button>
+        <Link
+          href="/dashboard/tenders/new"
+          className="inline-flex items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-paper shadow-card transition-colors hover:bg-ink/90"
+        >
+          <Plus className="size-4" /> Upload tender
         </Link>
       </div>
 

@@ -1,178 +1,227 @@
 "use client";
 
+import { ArrowRight, Building2, CircleCheck, FileText, MessageSquareQuote, Plus, Upload } from "lucide-react";
 import Link from "next/link";
-import { Card, CardContent } from "@/components/ui/card";
+import { useEffect, useState } from "react";
+import { useWorkspace } from "@/components/layout/workspace-provider";
+import { StageTrack } from "@/components/tender/stage-track";
 import { Badge } from "@/components/ui/badge";
-import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
-import { useApi } from "@/hooks/use-api";
 import { useTenders } from "@/hooks/use-tender";
-import { getSystemHealth } from "@/lib/api/system";
+import { getCompanyProfile } from "@/lib/api/company";
 import { isProcessing } from "@/lib/api/normalize";
-import { getStatusLabel, getStatusVariant } from "@/lib/utils";
+import { cn, formatDate, getStatusLabel, getStatusVariant } from "@/lib/utils";
+import type { CompanyProfile, Tender } from "@/types";
+
+const PROFILE_KEYS: (keyof CompanyProfile)[] = ["name", "address", "certifications", "experience", "annual_revenue", "sectors"];
+
+function profileCompletion(profile: CompanyProfile | null): number {
+  if (!profile) return 0;
+  return PROFILE_KEYS.filter((key) => String(profile[key] ?? "").trim()).length / PROFILE_KEYS.length;
+}
+
+function SetupChecklist({ profile, tenders }: { profile: CompanyProfile | null; tenders: Tender[] }) {
+  const qualified = tenders.find((tender) => ["qualified", "completed"].includes(tender.status));
+  const steps = [
+    {
+      done: profileCompletion(profile) >= 0.66,
+      title: "Describe your company",
+      body: "Registration, certifications, turnover: what tenders check.",
+      href: "/dashboard/company/profile",
+      icon: Building2,
+    },
+    {
+      done: tenders.length > 0,
+      title: "Analyze a first tender",
+      body: "Upload a PDF; the verdict is ready in about a minute.",
+      href: "/dashboard/tenders/new",
+      icon: Upload,
+    },
+    {
+      done: false,
+      title: "Ask it a question",
+      body: "Deadline, bid security, eligibility: answers cite the clause.",
+      href: qualified ? `/dashboard/tenders/${qualified.id}/ask` : "/dashboard/tenders",
+      icon: MessageSquareQuote,
+      locked: !qualified,
+    },
+  ];
+  const completed = steps.filter((step) => step.done).length;
+  if (completed >= 2 && qualified) return null;
+
+  return (
+    <section className="rounded-2xl border border-line bg-white p-6 shadow-card" aria-labelledby="setup-title">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id="setup-title" className="font-display text-xl font-semibold text-ink">
+            Get your first verdict
+          </h2>
+          <p className="mt-1 text-sm text-ink-3">Three steps, about five minutes.</p>
+        </div>
+        <span className="font-mono text-xs text-ink-3">
+          {completed}/{steps.length} done
+        </span>
+      </div>
+      <ol className="mt-5 grid gap-3 md:grid-cols-3">
+        {steps.map(({ done, title, body, href, icon: Icon, locked }, index) => (
+          <li key={title}>
+            <Link
+              href={href}
+              aria-disabled={locked}
+              className={cn(
+                "group flex h-full flex-col rounded-xl border p-4 transition-colors",
+                done ? "border-success/25 bg-success-soft/60" : "border-line hover:border-ink/25 hover:bg-paper",
+                locked && "pointer-events-none opacity-55",
+              )}
+            >
+              <span
+                className={cn(
+                  "grid size-8 place-items-center rounded-lg",
+                  done ? "bg-success text-white" : "bg-brand-soft text-brand",
+                )}
+              >
+                {done ? <CircleCheck className="size-4" /> : <Icon className="size-4" />}
+              </span>
+              <span className="mt-4 text-sm font-semibold text-ink">
+                {index + 1}. {title}
+              </span>
+              <span className="mt-1 text-xs leading-relaxed text-ink-3">{body}</span>
+              {!done && !locked && (
+                <span className="mt-auto inline-flex items-center gap-1 pt-3 text-xs font-semibold text-brand">
+                  Start <ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" />
+                </span>
+              )}
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function TenderRow({ tender }: { tender: Tender }) {
+  const processing = isProcessing(tender);
+  return (
+    <li>
+      <Link
+        href={`/dashboard/tenders/${tender.id}/overview`}
+        className="group grid gap-3 rounded-xl px-4 py-3.5 transition-colors hover:bg-paper sm:grid-cols-[1fr_220px_auto] sm:items-center"
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand">
+            <FileText className="size-[18px]" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-ink group-hover:text-brand">{tender.filename}</p>
+            <p className="text-xs text-ink-3">
+              {tender.metadata?.submission_date ? `Deadline ${tender.metadata.submission_date}` : `Added ${formatDate(tender.created_at)}`}
+            </p>
+          </div>
+        </div>
+        {processing ? (
+          <StageTrack status={tender.status} />
+        ) : (
+          <span className="hidden sm:block" />
+        )}
+        <Badge variant={getStatusVariant(tender.status)}>{getStatusLabel(tender.status)}</Badge>
+      </Link>
+    </li>
+  );
+}
 
 export default function DashboardPage() {
+  const { workspace } = useWorkspace();
   const { tenders, loading, error, refresh } = useTenders();
-  const { data: health, loading: healthLoading } = useApi(getSystemHealth, []);
-  const activeCount = tenders.filter(isProcessing).length;
-  const healthLabel = healthLoading
-    ? "Checking..."
-    : health?.status === "healthy"
-      ? "All Systems Operational"
-      : "Degraded - see Activity";
+  const [profile, setProfile] = useState<CompanyProfile | null>(null);
+
+  useEffect(() => {
+    getCompanyProfile()
+      .then(setProfile)
+      .catch(() => setProfile(null));
+  }, []);
 
   if (error) {
     return <ErrorState message={error.message} retry={() => void refresh()} />;
   }
 
+  const inProgress = tenders.filter(isProcessing);
+  const ready = tenders.filter((tender) => ["qualified", "completed"].includes(tender.status));
+  const stats = [
+    { label: "Tenders", value: tenders.length },
+    { label: "Verdict ready", value: ready.length },
+    { label: "In analysis", value: inProgress.length },
+  ];
+
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-extrabold font-headline tracking-tight text-ink">
-          Dashboard
-        </h1>
-        <p className="text-ink-2 mt-1">Overview of your tender portfolio and system status</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="font-mono text-xs uppercase tracking-[0.16em] text-ink-3">Workspace</p>
+          <h1 className="mt-1 font-display text-3xl font-bold text-ink sm:text-4xl">{workspace?.tenant.name ?? "Overview"}</h1>
+        </div>
+        <Link
+          href="/dashboard/tenders/new"
+          className="inline-flex items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-paper shadow-card transition-colors hover:bg-ink/90"
+        >
+          <Plus className="size-4" /> Analyze a tender
+        </Link>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Card>
-          <CardContent>
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-brand/10 flex items-center justify-center">
-                <svg className="w-6 h-6 text-brand" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-              </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider font-bold text-ink-3">Total Tenders</p>
-                <p className="text-2xl font-bold text-ink">{loading ? "-" : tenders.length}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+      {!loading && <SetupChecklist profile={profile} tenders={tenders} />}
 
-        <Card>
-          <CardContent>
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-success/10 flex items-center justify-center">
-                <svg className="w-6 h-6 text-success" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider font-bold text-ink-3">System Status</p>
-                <p className="text-lg font-bold text-ink">{healthLabel}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent>
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-brand-2/10 flex items-center justify-center">
-                <svg className="w-6 h-6 text-brand-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                </svg>
-              </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider font-bold text-ink-3">Active Processing</p>
-                <p className="text-2xl font-bold text-ink">{activeCount}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card>
-          <div className="p-6 border-b border-line-strong/20">
-            <div className="flex justify-between items-center">
-              <h2 className="font-headline text-lg font-bold text-ink">Recent Tenders</h2>
-              <Link href="/dashboard/tenders" className="text-brand text-sm font-semibold hover:underline">View All</Link>
-            </div>
+      <div className="grid grid-cols-3 gap-3 sm:gap-4">
+        {stats.map((stat) => (
+          <div key={stat.label} className="rounded-2xl border border-line bg-white px-5 py-4 shadow-card">
+            <p className="text-xs font-medium text-ink-3">{stat.label}</p>
+            {loading ? (
+              <Skeleton className="mt-2 h-8 w-10" />
+            ) : (
+              <p className="mt-1 font-display text-3xl font-bold text-ink">{stat.value}</p>
+            )}
           </div>
-          <div className="p-6 space-y-4">
-            {loading && (
-              <div className="flex justify-center py-6">
-                <Spinner />
-              </div>
-            )}
-            {!loading && tenders.length === 0 && (
-              <p className="text-sm text-ink-2">No tenders yet. Upload one to get started.</p>
-            )}
-            {tenders.slice(0, 4).map((tender) => (
-              <Link 
-                key={tender.id} 
-                href={`/dashboard/tenders/${tender.id}/overview`}
-                className="flex items-center justify-between p-3 rounded-lg hover:bg-brand-softer transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-brand-soft flex items-center justify-center">
-                    <svg className="w-5 h-5 text-brand" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                    </svg>
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-ink">{tender.filename}</p>
-                    <p className="text-xs text-ink-2">{tender.metadata?.submission_date ? `Deadline: ${tender.metadata.submission_date}` : "Deadline not detected"}</p>
-                  </div>
-                </div>
-                <Badge variant={getStatusVariant(tender.status)}>
-                  {isProcessing(tender) && <Spinner size="sm" className="mr-1" />}
-                  {getStatusLabel(tender.status)}
-                </Badge>
-              </Link>
+        ))}
+      </div>
+
+      <section className="rounded-2xl border border-line bg-white shadow-card" aria-labelledby="recent-title">
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <h2 id="recent-title" className="font-display text-lg font-semibold text-ink">
+            Recent tenders
+          </h2>
+          <Link href="/dashboard/tenders" className="text-sm font-semibold text-brand hover:underline">
+            View all
+          </Link>
+        </div>
+        {loading ? (
+          <div className="space-y-3 p-5">
+            {[0, 1, 2].map((key) => (
+              <Skeleton key={key} className="h-12 w-full" />
             ))}
           </div>
-        </Card>
-
-        <Card>
-          <div className="p-6 border-b border-line-strong/20">
-            <h2 className="font-headline text-lg font-bold text-ink">Quick Actions</h2>
-          </div>
-          <div className="p-6 space-y-4">
+        ) : tenders.length === 0 ? (
+          <div className="flex flex-col items-center px-6 py-14 text-center">
+            <span className="grid size-12 place-items-center rounded-2xl bg-highlight-soft text-ink">
+              <Upload className="size-5" />
+            </span>
+            <p className="mt-4 font-display text-lg font-semibold text-ink">No tenders yet</p>
+            <p className="mt-1 max-w-sm text-sm text-ink-3">
+              Upload the PDF of a tender you are considering. TAI reads it and tells you whether to bid.
+            </p>
             <Link
               href="/dashboard/tenders/new"
-              className="flex items-center gap-4 p-4 rounded-xl bg-ink hover:bg-ink/90 text-white hover:shadow-lg transition-shadow"
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-paper hover:bg-ink/90"
             >
-              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-              </svg>
-              <div>
-                <p className="font-bold">Upload New Tender</p>
-                <p className="text-sm text-white/80">Upload a tender document for AI analysis</p>
-              </div>
-            </Link>
-
-            <Link
-              href="/dashboard/company/profile"
-              className="flex items-center gap-4 p-4 rounded-xl border border-line-strong/20 hover:bg-brand-softer transition-colors"
-            >
-              <svg className="w-6 h-6 text-ink-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H4m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-              </svg>
-              <div>
-                <p className="font-bold text-ink">Company Profile</p>
-                <p className="text-sm text-ink-2">Update your company information</p>
-              </div>
-            </Link>
-
-            <Link
-              href="/dashboard/activity"
-              className="flex items-center gap-4 p-4 rounded-xl border border-line-strong/20 hover:bg-brand-softer transition-colors"
-            >
-              <svg className="w-6 h-6 text-ink-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <div>
-                <p className="font-bold text-ink">System Status</p>
-                <p className="text-sm text-ink-2">Check the AI pipeline and services</p>
-              </div>
+              <Upload className="size-4" /> Upload a tender
             </Link>
           </div>
-        </Card>
-      </div>
+        ) : (
+          <ul className="p-2">
+            {tenders.slice(0, 6).map((tender) => (
+              <TenderRow key={tender.id} tender={tender} />
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

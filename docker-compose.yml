@@ -119,7 +119,7 @@ services:
       args:
         # Used by the browser, which runs on the host, so it targets localhost.
         NEXT_PUBLIC_API_URL: http://localhost:8100
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-http://127.0.0.1:54321}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-http://localhost:8000}
         NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
     container_name: p2m-web
     restart: unless-stopped

@@ -49,9 +49,9 @@ export function TenderScan() {
   const verdictShown = step >= FINAL_STEP;
 
   return (
-    <div className="relative mx-auto w-full max-w-[540px]" aria-label="Animated example: TAI reading a tender">
+    <div className="relative mx-auto mb-44 w-full max-w-[540px] sm:mb-36" aria-label="Animated example: TAI reading a tender">
       {/* The tender page */}
-      <div className="relative overflow-hidden rounded-2xl border border-line bg-white p-6 shadow-lift">
+      <div className="relative overflow-hidden rounded-2xl border border-line bg-white p-6 pb-16 shadow-lift">
         <div className="mb-5 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <span className="grid size-8 place-items-center rounded-lg bg-brand-soft text-brand">
@@ -96,7 +96,7 @@ export function TenderScan() {
       {/* The verdict card */}
       <div
         className={cn(
-          "absolute -bottom-10 -right-4 w-[260px] rounded-2xl border border-line bg-white p-4 shadow-lift transition-all duration-500 sm:-right-10",
+          "absolute right-2 top-[calc(100%-3rem)] w-[270px] rounded-2xl border border-line bg-white p-4 shadow-lift transition-all duration-500 sm:-right-8",
           step > 0 ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0",
         )}
       >
@@ -133,8 +133,8 @@ export function TenderScan() {
       {/* A cited answer */}
       <div
         className={cn(
-          "absolute -left-4 -top-8 hidden w-[230px] rounded-2xl border border-line bg-ink p-3.5 text-paper shadow-lift transition-all duration-500 sm:block sm:-left-12",
-          step >= 2 ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0",
+          "absolute -left-8 top-[calc(100%+1.5rem)] hidden w-[230px] rounded-2xl border border-line bg-ink p-3.5 text-paper shadow-lift transition-all duration-500 sm:block",
+          step >= 2 ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
         )}
       >
         <p className="text-[0.7rem] text-paper/60">“When is the submission deadline?”</p>
