@@ -1,76 +1,103 @@
 "use client";
 
+import { Menu, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Logo } from "@/components/brand/logo";
+import { isActivePath, NAV_ITEMS, NavLinks, UserCard } from "@/components/layout/sidebar";
+import { useWorkspace } from "@/components/layout/workspace-provider";
+
+function sectionTitle(pathname: string): string {
+  if (pathname.startsWith("/dashboard/tenders/new")) return "Analyze a tender";
+  if (/^\/dashboard\/tenders\/[^/]+/.test(pathname)) return "Tender";
+  const match = [...NAV_ITEMS].reverse().find((item) => isActivePath(pathname, item.href));
+  return match?.label ?? "Overview";
+}
 
 export function TopBar() {
   const pathname = usePathname();
-  
-  const showApproveButton = pathname.includes("/tenders/") && 
-    !pathname.includes("/new") && 
-    !pathname.includes("/tenders?");
+  const { workspace } = useWorkspace();
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
   return (
-    <header className="w-full sticky top-0 z-50 bg-[#FAF8FF] border-b border-[#434655]/15 flex justify-between items-center h-16 px-8">
-      <div className="flex items-center gap-8">
-        <div className="text-xl font-bold tracking-tighter text-[#131B2E] font-headline">
-          Sovereign Bid Assistant
+    <>
+      {workspace?.is_demo && (
+        <div className="flex items-center justify-center gap-2 bg-ink px-4 py-2 text-center text-xs text-paper/85">
+          <span className="rounded-sm bg-highlight px-1.5 py-0.5 font-mono text-[0.65rem] font-medium uppercase text-ink">Demo</span>
+          You are exploring a shared demo workspace.
+          <Link href="/register" className="font-semibold text-highlight underline-offset-4 hover:underline">
+            Create your own workspace
+          </Link>
         </div>
-        <nav className="hidden md:flex gap-6">
-          <Link
-            href="/dashboard"
-            className="text-[#434655] font-semibold text-sm px-2 py-1 hover:bg-[#F2F3FF] transition-colors"
+      )}
+      <header className="sticky top-0 z-40 flex h-16 items-center justify-between gap-4 border-b border-line bg-paper/85 px-5 backdrop-blur-md lg:px-10">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            className="grid size-9 place-items-center rounded-lg border border-line bg-white text-ink-2 lg:hidden"
+            onClick={() => setOpen(true)}
+            aria-label="Open menu"
+            aria-expanded={open}
           >
-            Home
-          </Link>
-          <Link
-            href="/dashboard/activity"
-            className={cn(
-              "font-semibold text-sm px-2 py-1 transition-colors",
-              pathname === "/dashboard/activity"
-                ? "text-[#004AC6] font-bold border-b-2 border-[#004AC6]"
-                : "text-[#434655] hover:bg-[#F2F3FF]"
-            )}
-          >
-            System Status
-          </Link>
-          <Link
-            href="/dashboard/activity"
-            className="text-[#434655] font-semibold text-sm px-2 py-1 hover:bg-[#F2F3FF] transition-colors"
-          >
-            Audit Logs
-          </Link>
-        </nav>
-      </div>
-      <div className="flex items-center gap-4">
-        <div className="flex gap-2 mr-4">
-          <button className="p-2 text-[#434655] hover:bg-[#F2F3FF] rounded-full transition-colors">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-            </svg>
+            <Menu className="size-[18px]" />
           </button>
-          <button className="p-2 text-[#434655] hover:bg-[#F2F3FF] rounded-full transition-colors">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          </button>
-          <button className="p-2 text-[#434655] hover:bg-[#F2F3FF] rounded-full transition-colors">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-            </svg>
-          </button>
+          <div className="lg:hidden">
+            <Logo href="/dashboard" subtitle={false} />
+          </div>
+          <p className="hidden font-display text-lg font-semibold text-ink lg:block">{sectionTitle(pathname)}</p>
         </div>
-        {showApproveButton && (
-          <button className="bg-gradient-to-r from-[#004AC6] to-[#2563EB] text-white px-5 py-2 rounded-xl font-bold text-sm shadow-md transition-transform active:scale-95">
-            Approve Tender
-          </button>
-        )}
-      </div>
-    </header>
-  );
-}
+        <div className="flex items-center gap-3">
+          {workspace && (
+            <span className="hidden items-center gap-2 rounded-full border border-line bg-white px-3 py-1 text-xs font-medium text-ink-2 sm:inline-flex">
+              <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
+              {workspace.tenant.name}
+            </span>
+          )}
+          <Link
+            href="/dashboard/tenders/new"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-2 text-sm font-semibold text-paper transition-colors hover:bg-ink/90 lg:hidden"
+          >
+            <Plus className="size-4" />
+            New
+          </Link>
+        </div>
+      </header>
 
-function cn(...classes: (string | boolean | undefined)[]) {
-  return classes.filter(Boolean).join(" ");
+      {open && (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          <button
+            type="button"
+            className="absolute inset-0 bg-ink/40 backdrop-blur-sm animate-in fade-in"
+            onClick={() => setOpen(false)}
+            aria-label="Close menu"
+          />
+          <div className="absolute inset-y-0 left-0 flex w-72 flex-col gap-6 bg-paper p-5 shadow-lift animate-in slide-in-from-left duration-300">
+            <div className="flex items-center justify-between">
+              <Logo href="/dashboard" />
+              <button
+                type="button"
+                className="grid size-9 place-items-center rounded-lg text-ink-2 hover:bg-white"
+                onClick={() => setOpen(false)}
+                aria-label="Close menu"
+              >
+                <X className="size-[18px]" />
+              </button>
+            </div>
+            <NavLinks onNavigate={() => setOpen(false)} />
+            <div className="mt-auto">
+              <UserCard />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }

@@ -86,10 +86,10 @@ export default function AskPage({
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-2xl font-extrabold font-headline tracking-tight text-[#131B2E]">
+          <h1 className="text-2xl font-extrabold font-headline tracking-tight text-ink">
             Ask the Assistant
           </h1>
-          <p className="text-[#434655] mt-1">Query the tender document using AI-powered RAG</p>
+          <p className="text-ink-2 mt-1">Query the tender document using AI-powered RAG</p>
         </div>
         {messages.length > 0 && (
           <Button variant="ghost" size="sm" onClick={() => void handleClearHistory()}>
@@ -105,13 +105,13 @@ export default function AskPage({
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           {messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center">
-              <div className="w-16 h-16 rounded-full bg-[#EAEDFF] flex items-center justify-center mb-4">
-                <svg className="w-8 h-8 text-[#004AC6]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <div className="w-16 h-16 rounded-full bg-brand-soft flex items-center justify-center mb-4">
+                <svg className="w-8 h-8 text-brand" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                 </svg>
               </div>
-              <h3 className="font-headline text-lg font-bold text-[#131B2E] mb-2">Ask about this tender</h3>
-              <p className="text-sm text-[#434655] max-w-md mb-6">
+              <h3 className="font-headline text-lg font-bold text-ink mb-2">Ask about this tender</h3>
+              <p className="text-sm text-ink-2 max-w-md mb-6">
                 Get instant answers to questions about the tender document.
               </p>
               <div className="flex flex-wrap justify-center gap-2">
@@ -120,7 +120,7 @@ export default function AskPage({
                     key={idx}
                     onClick={() => handleQuery(q)}
                     disabled={querying}
-                    className="text-sm px-4 py-2 rounded-full border border-[#C3C6D7] bg-white text-[#434655] hover:bg-[#F2F3FF] hover:border-[#004AC6] transition-colors"
+                    className="text-sm px-4 py-2 rounded-full border border-line-strong bg-white text-ink-2 hover:bg-brand-softer hover:border-brand transition-colors"
                   >
                     {q}
                   </button>
@@ -136,29 +136,29 @@ export default function AskPage({
                 <div
                   className={`max-w-[70%] rounded-2xl px-4 py-3 ${
                     message.role === "user"
-                      ? "bg-gradient-to-r from-[#004AC6] to-[#2563EB] text-white"
-                      : "bg-[#EAEDFF] text-[#131B2E]"
+                      ? "bg-ink hover:bg-ink/90 text-white"
+                      : "bg-brand-soft text-ink"
                   }`}
                 >
                   <p className="text-sm whitespace-pre-wrap">{message.content}</p>
                   <p
                     className={`text-xs mt-2 ${
-                      message.role === "user" ? "text-white/70" : "text-[#737686]"
+                      message.role === "user" ? "text-white/70" : "text-ink-3"
                     }`}
                   >
                     {formatDateTime(message.created_at)}
                   </p>
                   {message.sources && message.sources.length > 0 && message.role === "assistant" && (
-                    <div className="mt-3 pt-3 border-t border-[#C3C6D7]/30">
-                      <p className="text-[10px] uppercase tracking-wider font-bold text-[#737686] mb-2">Sources</p>
+                    <div className="mt-3 pt-3 border-t border-line-strong/30">
+                      <p className="text-[10px] uppercase tracking-wider font-bold text-ink-3 mb-2">Sources</p>
                       <div className="space-y-2">
                         {message.sources.map((source, idx) => (
                           <div key={idx} className="text-xs bg-white rounded-lg p-2">
-                            <p className="font-semibold text-[#004AC6]">
+                            <p className="font-semibold text-brand">
                               {source.page ? `Page ${source.page} · ` : ""}{source.section}
                               {source.relevance ? ` · ${Math.round(source.relevance * 100)}% match` : ""}
                             </p>
-                            <p className="text-[#434655] mt-1">{source.excerpt}</p>
+                            <p className="text-ink-2 mt-1">{source.excerpt}</p>
                           </div>
                         ))}
                       </div>
@@ -170,21 +170,21 @@ export default function AskPage({
           )}
           {querying && (
             <div className="flex justify-start">
-              <div className="bg-[#EAEDFF] rounded-2xl px-4 py-3">
+              <div className="bg-brand-soft rounded-2xl px-4 py-3">
                 <div className="flex items-center gap-2">
                   <Spinner size="sm" />
-                  <span className="text-sm text-[#434655]">Thinking...</span>
+                  <span className="text-sm text-ink-2">Thinking...</span>
                 </div>
               </div>
             </div>
           )}
           {error && (
-            <div className="p-3 bg-[#FFDAD6] text-[#BA1A1A] rounded-xl text-sm">{error}</div>
+            <div className="p-3 bg-danger-soft text-danger rounded-xl text-sm">{error}</div>
           )}
           <div ref={messagesEndRef} />
         </div>
 
-        <div className="border-t border-[#C3C6D7]/20 p-4">
+        <div className="border-t border-line-strong/20 p-4">
           <form onSubmit={(e) => { e.preventDefault(); handleQuery(); }} className="flex gap-3">
             <Textarea
               value={query}

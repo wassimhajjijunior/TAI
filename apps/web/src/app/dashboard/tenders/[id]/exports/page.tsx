@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ErrorState } from "@/components/ui/states";
-import { createExport, getExportDownloadUrl, getExports } from "@/lib/api/exports";
+import { createExport, downloadExport, getExports } from "@/lib/api/exports";
 import { formatDateTime } from "@/lib/utils";
 import type { Export } from "@/types";
 
@@ -80,12 +80,12 @@ export default function ExportsPage({ params }: { params: Promise<{ id: string }
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold font-headline tracking-tight text-[#131B2E]">Export Documents</h1>
-        <p className="text-[#434655] mt-1">Download your response as an editable Word document</p>
+        <h1 className="text-2xl font-extrabold font-headline tracking-tight text-ink">Export Documents</h1>
+        <p className="text-ink-2 mt-1">Download your response as an editable Word document</p>
       </div>
 
       {actionError && (
-        <div className="p-4 bg-[#FFDAD6] text-[#BA1A1A] rounded-xl text-sm">
+        <div className="p-4 bg-danger-soft text-danger rounded-xl text-sm">
           {actionError}{" "}
           {actionError.includes("Generate a response") && (
             <Link href={`/dashboard/tenders/${id}/response`} className="font-semibold underline">
@@ -97,12 +97,12 @@ export default function ExportsPage({ params }: { params: Promise<{ id: string }
 
       <Card>
         <CardContent className="p-6 flex flex-col md:flex-row md:items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-[#EAEDFF] flex items-center justify-center text-[#004AC6] shrink-0">
+          <div className="w-12 h-12 rounded-xl bg-brand-soft flex items-center justify-center text-brand shrink-0">
             <DocIcon />
           </div>
           <div className="flex-1">
-            <h3 className="font-headline text-base font-bold text-[#131B2E]">Word document (DOCX)</h3>
-            <p className="text-sm text-[#434655]">
+            <h3 className="font-headline text-base font-bold text-ink">Word document (DOCX)</h3>
+            <p className="text-sm text-ink-2">
               Exports your latest draft with title page, response content and source citations.
             </p>
           </div>
@@ -120,30 +120,38 @@ export default function ExportsPage({ params }: { params: Promise<{ id: string }
       </Card>
 
       <Card>
-        <div className="p-6 border-b border-[#C3C6D7]/20">
-          <h2 className="font-headline text-lg font-bold text-[#131B2E]">Export History</h2>
+        <div className="p-6 border-b border-line-strong/20">
+          <h2 className="font-headline text-lg font-bold text-ink">Export History</h2>
         </div>
-        <div className="divide-y divide-[#C3C6D7]/20">
+        <div className="divide-y divide-line-strong/20">
           {exports.length === 0 ? (
-            <div className="p-6 text-center text-[#434655]">No exports yet.</div>
+            <div className="p-6 text-center text-ink-2">No exports yet.</div>
           ) : (
             exports.map((exportItem) => (
-              <div key={exportItem.id} className="p-4 flex items-center justify-between hover:bg-[#F2F3FF] transition-colors">
+              <div key={exportItem.id} className="p-4 flex items-center justify-between hover:bg-brand-softer transition-colors">
                 <div className="flex items-center gap-4">
-                  <div className="w-10 h-10 rounded-lg bg-[#EAEDFF] flex items-center justify-center text-[#004AC6]">
+                  <div className="w-10 h-10 rounded-lg bg-brand-soft flex items-center justify-center text-brand">
                     <DocIcon />
                   </div>
                   <div>
-                    <p className="text-sm font-semibold text-[#131B2E]">{exportItem.filename}</p>
-                    <p className="text-xs text-[#737686]">{exportItem.created_at ? formatDateTime(exportItem.created_at) : ""}</p>
+                    <p className="text-sm font-semibold text-ink">{exportItem.filename}</p>
+                    <p className="text-xs text-ink-3">{exportItem.created_at ? formatDateTime(exportItem.created_at) : ""}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
                   <Badge variant={statusVariant(exportItem.status)}>{exportItem.status}</Badge>
                   {exportItem.status === "completed" && (
-                    <a href={getExportDownloadUrl(exportItem.id)}>
-                      <Button variant="secondary" size="sm">Download</Button>
-                    </a>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        downloadExport(exportItem.id).catch((err: unknown) =>
+                          setActionError(err instanceof Error ? err.message : "Download failed"),
+                        );
+                      }}
+                    >
+                      Download
+                    </Button>
                   )}
                 </div>
               </div>

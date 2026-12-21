@@ -17,7 +17,7 @@ export function Modal({ isOpen, onClose, title, children, size = "md" }: ModalPr
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div
-        className="absolute inset-0 bg-[#131B2E]/50 backdrop-blur-sm"
+        className="absolute inset-0 bg-ink/50 backdrop-blur-sm"
         onClick={onClose}
       />
       <div
@@ -30,11 +30,11 @@ export function Modal({ isOpen, onClose, title, children, size = "md" }: ModalPr
           }
         )}
       >
-        <div className="flex items-center justify-between p-6 border-b border-[#C3C6D7]/20">
-          <h2 className="font-headline text-lg font-bold text-[#131B2E]">{title}</h2>
+        <div className="flex items-center justify-between p-6 border-b border-line-strong/20">
+          <h2 className="font-headline text-lg font-bold text-ink">{title}</h2>
           <button
             onClick={onClose}
-            className="text-[#434655] hover:text-[#131B2E] transition-colors"
+            className="text-ink-2 hover:text-ink transition-colors"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -72,12 +72,12 @@ export function ConfirmModal({
 }: ConfirmModalProps) {
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title}>
-      <p className="text-sm text-[#434655] mb-6">{message}</p>
+      <p className="text-sm text-ink-2 mb-6">{message}</p>
       <div className="flex gap-3 justify-end">
         <button
           onClick={onClose}
           disabled={loading}
-          className="px-4 py-2 text-sm font-semibold text-[#434655] hover:bg-[#F2F3FF] rounded-full transition-colors"
+          className="px-4 py-2 text-sm font-semibold text-ink-2 hover:bg-brand-softer rounded-full transition-colors"
         >
           {cancelLabel}
         </button>
@@ -87,8 +87,8 @@ export function ConfirmModal({
           className={cn(
             "px-4 py-2 text-sm font-semibold rounded-full transition-all",
             variant === "destructive"
-              ? "bg-[#BA1A1A] text-white hover:bg-[#93000A]"
-              : "bg-gradient-to-r from-[#004AC6] to-[#2563EB] text-white"
+              ? "bg-danger text-white hover:bg-danger-strong"
+              : "bg-ink hover:bg-ink/90 text-white"
           )}
         >
           {loading ? "Processing..." : confirmLabel}

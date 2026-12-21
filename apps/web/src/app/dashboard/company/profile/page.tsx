@@ -57,7 +57,7 @@ const QUALIFICATION_FIELDS: Field[] = [
 ];
 
 const textareaClass =
-  "w-full rounded-xl border border-transparent bg-[#F2F3FF] px-4 py-3 text-sm text-[#131B2E] placeholder:text-[#737686] focus:outline-none focus:ring-2 focus:ring-[#004AC6] resize-none";
+  "w-full rounded-xl border border-transparent bg-brand-softer px-4 py-3 text-sm text-ink placeholder:text-ink-3 focus:outline-none focus:ring-2 focus:ring-brand resize-none";
 
 export default function CompanyProfilePage() {
   const [formData, setFormData] = useState<Partial<CompanyProfile>>({});
@@ -131,7 +131,7 @@ export default function CompanyProfilePage() {
           required={field.required}
         />
       )}
-      {field.hint && <p className="text-xs text-[#737686]">{field.hint}</p>}
+      {field.hint && <p className="text-xs text-ink-3">{field.hint}</p>}
     </div>
   );
 
@@ -149,8 +149,8 @@ export default function CompanyProfilePage() {
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
-        <h1 className="text-3xl font-extrabold font-headline tracking-tight text-[#131B2E]">Company Profile</h1>
-        <p className="text-[#434655] mt-1">
+        <h1 className="text-3xl font-extrabold font-headline tracking-tight text-ink">Company Profile</h1>
+        <p className="text-ink-2 mt-1">
           Every tender is qualified against this profile, so keep it accurate.
         </p>
       </div>
@@ -158,15 +158,15 @@ export default function CompanyProfilePage() {
       <form onSubmit={handleSubmit} className="space-y-6">
         <Card>
           <CardContent className="p-6">
-            <h2 className="font-headline text-lg font-bold text-[#131B2E] mb-4">Identity</h2>
+            <h2 className="font-headline text-lg font-bold text-ink mb-4">Identity</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{IDENTITY_FIELDS.map(renderField)}</div>
           </CardContent>
         </Card>
 
         <Card>
           <CardContent className="p-6">
-            <h2 className="font-headline text-lg font-bold text-[#131B2E]">Qualification data</h2>
-            <p className="text-sm text-[#434655] mb-4">
+            <h2 className="font-headline text-lg font-bold text-ink">Qualification data</h2>
+            <p className="text-sm text-ink-2 mb-4">
               Used to decide whether you meet a tender&apos;s eligibility criteria. After changing it, open a
               tender&apos;s Qualification tab and re-run the check.
             </p>
@@ -174,8 +174,8 @@ export default function CompanyProfilePage() {
           </CardContent>
         </Card>
 
-        {saveError && <div className="p-4 bg-[#FFDAD6] text-[#BA1A1A] rounded-xl text-sm">{saveError}</div>}
-        {success && <div className="p-4 bg-[#007D55]/10 text-[#007D55] rounded-xl text-sm">Profile saved.</div>}
+        {saveError && <div className="p-4 bg-danger-soft text-danger rounded-xl text-sm">{saveError}</div>}
+        {success && <div className="p-4 bg-success/10 text-success rounded-xl text-sm">Profile saved.</div>}
 
         <div className="flex justify-end">
           <Button type="submit" variant="primary" disabled={saving}>

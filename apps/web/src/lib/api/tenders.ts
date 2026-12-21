@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, getAccessToken, redirectToLogin } from './client';
 import { getApiBaseUrl } from '@/lib/utils';
 import { toTender } from './normalize';
 import type { Tender, PaginatedResponse } from '@/types';
@@ -16,12 +16,16 @@ export async function getTender(id: string): Promise<Tender> {
 }
 
 /** Uploads a tender file, reporting real upload progress (0-100). */
-export function uploadTender(file: File, onProgress?: (percent: number) => void): Promise<Tender> {
+export async function uploadTender(file: File, onProgress?: (percent: number) => void): Promise<Tender> {
+  const token = await getAccessToken();
   return new Promise((resolve, reject) => {
     const formData = new FormData();
     formData.append('file', file);
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${getApiBaseUrl()}/documents`);
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) {
         onProgress(Math.round((event.loaded / event.total) * 100));
@@ -33,6 +37,9 @@ export function uploadTender(file: File, onProgress?: (percent: number) => void)
         body = JSON.parse(xhr.responseText);
       } catch {
         // non-JSON error page
+      }
+      if (xhr.status === 401) {
+        redirectToLogin();
       }
       if (xhr.status >= 200 && xhr.status < 300 && body.document) {
         resolve(toTender(body.document));

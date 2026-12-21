@@ -12,14 +12,14 @@ const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
         <textarea
           ref={ref}
           className={cn(
-            "w-full rounded-xl border bg-[#F2F3FF] px-4 py-3 text-sm text-[#131B2E] placeholder:text-[#737686] resize-none",
-            "focus:outline-none focus:ring-2 focus:ring-[#004AC6]",
-            error ? "border-[#BA1A1A]" : "border-transparent",
+            "w-full rounded-xl border bg-brand-softer px-4 py-3 text-sm text-ink placeholder:text-ink-3 resize-none",
+            "focus:outline-none focus:ring-2 focus:ring-brand",
+            error ? "border-danger" : "border-transparent",
             className
           )}
           {...props}
         />
-        {error && <p className="mt-1 text-xs text-[#BA1A1A]">{error}</p>}
+        {error && <p className="mt-1 text-xs text-danger">{error}</p>}
       </div>
     );
   }

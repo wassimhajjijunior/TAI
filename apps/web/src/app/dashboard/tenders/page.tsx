@@ -45,10 +45,10 @@ export default function TendersPage() {
       {ConfirmDialog}
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-3xl font-extrabold font-headline tracking-tight text-[#131B2E]">
+          <h1 className="text-3xl font-extrabold font-headline tracking-tight text-ink">
             Tender Library
           </h1>
-          <p className="text-[#434655] mt-1">Manage and track all your tender documents</p>
+          <p className="text-ink-2 mt-1">Manage and track all your tender documents</p>
         </div>
         <Link href="/dashboard/tenders/new">
           <Button variant="primary">
@@ -61,7 +61,7 @@ export default function TendersPage() {
       </div>
 
       {actionError && (
-        <div className="p-4 bg-[#FFDAD6] text-[#BA1A1A] rounded-xl text-sm">{actionError}</div>
+        <div className="p-4 bg-danger-soft text-danger rounded-xl text-sm">{actionError}</div>
       )}
 
       {loading ? (
@@ -85,20 +85,20 @@ export default function TendersPage() {
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
-                <tr className="border-b border-[#C3C6D7]/20">
-                  <th className="text-left p-4 text-[10px] uppercase tracking-wider font-bold text-[#737686]">Filename</th>
-                  <th className="text-left p-4 text-[10px] uppercase tracking-wider font-bold text-[#737686]">Status</th>
-                  <th className="text-left p-4 text-[10px] uppercase tracking-wider font-bold text-[#737686]">Deadline</th>
-                  <th className="text-left p-4 text-[10px] uppercase tracking-wider font-bold text-[#737686]">Size</th>
-                  <th className="text-left p-4 text-[10px] uppercase tracking-wider font-bold text-[#737686]">Uploaded</th>
-                  <th className="text-right p-4 text-[10px] uppercase tracking-wider font-bold text-[#737686]">Actions</th>
+                <tr className="border-b border-line-strong/20">
+                  <th className="text-left p-4 text-[10px] uppercase tracking-wider font-bold text-ink-3">Filename</th>
+                  <th className="text-left p-4 text-[10px] uppercase tracking-wider font-bold text-ink-3">Status</th>
+                  <th className="text-left p-4 text-[10px] uppercase tracking-wider font-bold text-ink-3">Deadline</th>
+                  <th className="text-left p-4 text-[10px] uppercase tracking-wider font-bold text-ink-3">Size</th>
+                  <th className="text-left p-4 text-[10px] uppercase tracking-wider font-bold text-ink-3">Uploaded</th>
+                  <th className="text-right p-4 text-[10px] uppercase tracking-wider font-bold text-ink-3">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#C3C6D7]/20">
+              <tbody className="divide-y divide-line-strong/20">
                 {tenders.map((tender) => (
-                  <tr key={tender.id} className="hover:bg-[#F2F3FF] transition-colors">
+                  <tr key={tender.id} className="hover:bg-brand-softer transition-colors">
                     <td className="p-4">
-                      <Link href={`/dashboard/tenders/${tender.id}/overview`} className="font-medium text-[#131B2E] hover:text-[#004AC6]">
+                      <Link href={`/dashboard/tenders/${tender.id}/overview`} className="font-medium text-ink hover:text-brand">
                         {tender.filename}
                       </Link>
                     </td>
@@ -108,9 +108,9 @@ export default function TendersPage() {
                         {getStatusLabel(tender.status)}
                       </Badge>
                     </td>
-                    <td className="p-4 text-sm text-[#434655]">{tender.metadata?.submission_date || "-"}</td>
-                    <td className="p-4 text-sm text-[#434655]">{tender.file_size ? formatBytes(tender.file_size) : "-"}</td>
-                    <td className="p-4 text-sm text-[#434655]">{formatDate(tender.created_at)}</td>
+                    <td className="p-4 text-sm text-ink-2">{tender.metadata?.submission_date || "-"}</td>
+                    <td className="p-4 text-sm text-ink-2">{tender.file_size ? formatBytes(tender.file_size) : "-"}</td>
+                    <td className="p-4 text-sm text-ink-2">{formatDate(tender.created_at)}</td>
                     <td className="p-4 text-right whitespace-nowrap">
                       <Link href={`/dashboard/tenders/${tender.id}/overview`}>
                         <Button variant="ghost" size="sm">View</Button>

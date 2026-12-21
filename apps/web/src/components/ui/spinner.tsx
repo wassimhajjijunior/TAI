@@ -45,8 +45,8 @@ interface LoadingProps {
 export function Loading({ message = "Loading..." }: LoadingProps) {
   return (
     <div className="flex flex-col items-center justify-center py-12">
-      <Spinner size="lg" className="text-[#004AC6]" />
-      <p className="mt-4 text-sm text-[#434655]">{message}</p>
+      <Spinner size="lg" className="text-brand" />
+      <p className="mt-4 text-sm text-ink-2">{message}</p>
     </div>
   );
 }

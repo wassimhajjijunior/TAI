@@ -55,16 +55,16 @@ export default function TenderWorkspaceLayout({
 
   return (
     <div className="flex flex-col h-full">
-      <div className="border-b border-[#C3C6D7]/20 bg-white">
+      <div className="border-b border-line-strong/20 bg-white">
         <div className="px-8 py-4">
-          <div className="flex items-center gap-2 text-sm text-[#737686] mb-3">
-            <Link href="/dashboard/tenders" className="hover:text-[#004AC6] transition-colors">
+          <div className="flex items-center gap-2 text-sm text-ink-3 mb-3">
+            <Link href="/dashboard/tenders" className="hover:text-brand transition-colors">
               Tenders
             </Link>
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
             </svg>
-            <span className="text-[#131B2E] font-medium">Tender #{id.slice(0, 8)}</span>
+            <span className="text-ink font-medium">Tender #{id.slice(0, 8)}</span>
           </div>
           <nav className="flex gap-1">
             {navItems.map((item) => {
@@ -76,8 +76,8 @@ export default function TenderWorkspaceLayout({
                   href={href}
                   className={`flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-colors ${
                     isActive
-                      ? "bg-[#004AC6] text-white"
-                      : "text-[#434655] hover:bg-[#F2F3FF] hover:text-[#131B2E]"
+                      ? "bg-brand text-white"
+                      : "text-ink-2 hover:bg-brand-softer hover:text-ink"
                   }`}
                 >
                   <NavIcon name={item.icon} />
