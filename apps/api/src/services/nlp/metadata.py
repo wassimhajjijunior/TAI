@@ -1,17 +1,23 @@
 import json
 import os
 import re
+from collections import Counter
+from collections.abc import Mapping
 from datetime import datetime
 from importlib import import_module
-from collections.abc import Mapping
 
-from ...core.retry import with_retry
 from ...core.env import load_local_env_if_present
 from ...core.llm_config import groq_model, groq_model_kwargs
-from .constants import FRENCH_MONTHS, METADATA_TOP_CHUNKS, TASK_KEYWORDS
+from ...core.retry import with_retry
+from .constants import (
+  BUDGET_CONTEXT_KEYWORDS,
+  CATEGORY_OPENING_CHUNKS,
+  FRENCH_MONTHS,
+  METADATA_TOP_CHUNKS,
+  TASK_KEYWORDS,
+)
 from .models import Candidate, TextChunk
-from .text_utils import normalize_for_matching
-
+from .text_utils import normalize_for_matching, normalize_with_offsets, quote_around
 
 PLACEHOLDER_METADATA_VALUES = {
   "",
@@ -169,7 +175,7 @@ def extract_deadline_candidates(chunks: list[TextChunk]) -> list[Candidate]:
   )
   candidates: list[Candidate] = []
   for chunk in chunks:
-    normalized = normalize_for_matching(chunk.text)
+    normalized, offsets = normalize_with_offsets(chunk.text)
     for match in pattern.finditer(normalized):
       parsed = parse_date_to_iso(match.group(1))
       if not parsed:
@@ -182,7 +188,7 @@ def extract_deadline_candidates(chunks: list[TextChunk]) -> list[Candidate]:
         Candidate(
           value=parsed,
           score=score,
-          evidence_text=chunk.text[:500],
+          evidence_text=quote_around(chunk.text, offsets, match.start(), match.end()),
           source_chunk_index=chunk.index,
           metadata_source="rules",
         )
@@ -242,7 +248,7 @@ def parse_budget_value(raw_value: str) -> tuple[str, str] | None:
   normalized = normalized.replace("d.t", "dt")
 
   tunisia_keyword_pattern = re.compile(
-    r"(?:dinar(?:s)?\s+tunis(?:ien|iens|ienne|iennes)|dinars?|dt|tnd|mdt)",
+    r"\b(?:dinar(?:s)?\s+tunis(?:ien|iens|ienne|iennes)|dinars?|dt|tnd|mdt)\b",
     re.IGNORECASE,
   )
   tunisian_keyword_match = tunisia_keyword_pattern.search(normalized)
@@ -331,13 +337,22 @@ def has_budget_unit(value: str) -> bool:
   )
 
 
+def _looks_like_year(amount_token: str, multiplier: str | None) -> bool:
+  return not multiplier and re.fullmatch(r"(?:19|20)\d{2}", amount_token.strip()) is not None
+
+
 def extract_budget_candidates(chunks: list[TextChunk]) -> list[Candidate]:
-  amount_token = r"(?P<amount>\d+(?:[.,]\d{1,2})?|\d{1,3}(?:[\s.,]\d{3})+(?:[.,]\d{1,2})?)"
+  """Amounts with a currency, kept only when a budget word announces them.
+
+  Most tenders publish no budget; returning nothing is the right answer then. Without the gate,
+  the bid security or a year next to a currency ("2021 ... en DT") was reported as the budget.
+  """
+  amount_token = r"(?P<amount>\d{1,3}(?:[\s.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)"
   multiplier_token = r"(?P<mult>k|m|mn|mille|million|millions|md|milliard|milliards)?"
   currency_token = (
     r"(?P<cur>€|eur|euro|euros|usd|\$|mad|dzd|xof|xaf|tnd|dt|cad|chf|gbp|"
     r"da|dh|dirham|dirhams|dinar|dinars|dinar[s]?\s+tunis(?:ien|iens)?|"
-    r"d\s*\.?\s*t|mdt)"
+    r"d\s*\.?\s*t|mdt)(?![a-z])"
   )
   patterns = [
     re.compile(rf"{amount_token}\s*{multiplier_token}\s*(?:de\s+)?{currency_token}", re.IGNORECASE),
@@ -352,40 +367,23 @@ def extract_budget_candidates(chunks: list[TextChunk]) -> list[Candidate]:
       contexts.append((chunk.index, f"{chunk.text} {chunks[index + 1].text}"))
 
   for source_chunk_index, context_text in contexts:
-    normalized = normalize_for_matching(context_text)
-    matched_in_context = False
+    normalized, offsets = normalize_with_offsets(context_text)
     for pattern in patterns:
       for match in pattern.finditer(normalized):
+        if _looks_like_year(match.group("amount"), match.group("mult")):
+          continue
+        left = normalized[max(0, match.start() - 160):match.start()]
+        if not any(keyword in left for keyword in BUDGET_CONTEXT_KEYWORDS):
+          continue
         parsed = parse_budget_value(match.group(0))
         if parsed is None:
           continue
         amount_normalized, currency = parsed
-        value = f"{amount_normalized} {currency}"
-        left = normalized[max(0, match.start() - 120):match.start()]
-        score = 0.62
-        if any(keyword in left for keyword in TASK_KEYWORDS["budget"]):
-          score = 0.9
-        candidates.append(
-          Candidate(
-            value=value,
-            score=score,
-            evidence_text=context_text[:500],
-            source_chunk_index=source_chunk_index,
-            metadata_source="rules",
-          )
-        )
-        matched_in_context = True
-
-    if not matched_in_context:
-      parsed_context = parse_budget_value(normalized)
-      if parsed_context is not None:
-        amount_normalized, currency = parsed_context
-        context_score = 0.9 if any(keyword in normalized for keyword in TASK_KEYWORDS["budget"]) else 0.7
         candidates.append(
           Candidate(
             value=f"{amount_normalized} {currency}",
-            score=context_score,
-            evidence_text=context_text[:500],
+            score=0.9,
+            evidence_text=quote_around(context_text, offsets, match.start(), match.end()),
             source_chunk_index=source_chunk_index,
             metadata_source="rules",
           )
@@ -393,69 +391,145 @@ def extract_budget_candidates(chunks: list[TextChunk]) -> list[Candidate]:
   return candidates
 
 
+# "francais" is deliberately absent: it names the language, and every French tender used to come out as France.
+COUNTRY_PATTERNS: dict[str, list[str]] = {
+  "france": [r"\bfrance\b", r"\brepublique francaise\b"],
+  "algeria": [r"\balgerie\b", r"\balgeria\b"],
+  "morocco": [r"\bmaroc\b", r"\bmorocco\b"],
+  "tunisia": [r"\btunisie\b", r"\btunisia\b"],
+  "senegal": [r"\bsenegal\b"],
+  "canada": [r"\bcanada\b", r"\bquebec\b"],
+  "ivory_coast": [r"\bcote d ivoire\b"],
+  "cameroon": [r"\bcameroun\b", r"\bcameroon\b"],
+}
+
+COUNTRY_LABEL = re.compile(r"\b(?:pays|country)(?:\s+(?:de\s+)?(?:realisation|execution|destination))?\s*[:\-]\s*")
+
+CATEGORY_KEYWORDS: dict[str, list[str]] = {
+  "travel": ["voyage", "billet", "billetterie", "travel", "airline", "compagnie aerienne", "hotel", "hebergement"],
+  "construction": ["construction", "batiment", "travaux", "chantier", "genie civil"],
+  "it_services": ["informatique", "logiciel", "software", "cloud", "reseau", "cyber"],
+  "consulting": ["conseil", "consulting", "audit", "assistance technique"],
+  "logistics": ["transport", "logistique", "livraison", "fret"],
+  "health": ["sante", "hospital", "medical", "medicament"],
+  # "formation" is left out: tenders of every kind ask for staff training.
+  "education": ["education", "enseignement", "scolaire", "school", "universite"],
+}
+
+
+def _country_mentions(normalized: str) -> list[tuple[str, int, int]]:
+  mentions: list[tuple[str, int, int]] = []
+  for country, patterns in COUNTRY_PATTERNS.items():
+    for pattern in patterns:
+      mentions.extend((country, match.start(), match.end()) for match in re.finditer(pattern, normalized))
+  return sorted(mentions, key=lambda mention: mention[1])
+
+
 def extract_country_candidates(chunks: list[TextChunk]) -> list[Candidate]:
-  patterns: dict[str, list[str]] = {
-    "france": [r"\bfrance\b", r"\bfrancais\b", r"\brepublique francaise\b"],
-    "algeria": [r"\balgerie\b", r"\balgeria\b"],
-    "morocco": [r"\bmaroc\b", r"\bmorocco\b"],
-    "tunisia": [r"\btunisie\b", r"\btunisia\b"],
-    "senegal": [r"\bsenegal\b"],
-    "canada": [r"\bcanada\b", r"\bquebec\b"],
-    "ivory_coast": [r"\bcote d ivoire\b"],
-    "cameroon": [r"\bcameroun\b", r"\bcameroon\b"],
-  }
-  candidates: list[Candidate] = []
+  """One candidate per country named in the chunks.
+
+  A country written after a "Pays :" / "Country:" label is the tender's country. Otherwise the
+  score grows with the country's share of all country mentions.
+  """
+  counts: Counter[str] = Counter()
+  first_quote: dict[str, tuple[str, int]] = {}
+  labeled_quote: dict[str, tuple[str, int]] = {}
+
   for chunk in chunks:
-    normalized = normalize_for_matching(chunk.text)
-    for country, country_patterns in patterns.items():
-      if any(re.search(pattern, normalized) for pattern in country_patterns):
-        candidates.append(
-          Candidate(
-            value=country,
-            score=0.84,
-            evidence_text=chunk.text[:500],
-            source_chunk_index=chunk.index,
-            metadata_source="rules",
-          )
-        )
-  return candidates
+    normalized, offsets = normalize_with_offsets(chunk.text)
+    mentions = _country_mentions(normalized)
+    for country, start, end in mentions:
+      counts[country] += 1
+      if country not in first_quote:
+        first_quote[country] = (quote_around(chunk.text, offsets, start, end), chunk.index)
+    for label in COUNTRY_LABEL.finditer(normalized):
+      for country, start, end in mentions:
+        if 0 <= start - label.end() <= 4 and country not in labeled_quote:
+          labeled_quote[country] = (quote_around(chunk.text, offsets, label.start(), end), chunk.index)
 
-
-def category_from_text(text: str) -> tuple[str, float]:
-  normalized = normalize_for_matching(text)
-  categories = {
-    "construction": ["construction", "batiment", "travaux", "chantier", "genie civil"],
-    "it_services": ["informatique", "logiciel", "software", "cloud", "reseau", "cyber"],
-    "consulting": ["conseil", "consulting", "audit", "assistance technique"],
-    "logistics": ["transport", "logistique", "livraison", "fret"],
-    "health": ["sante", "hospital", "medical", "medicament"],
-    "education": ["education", "formation", "school", "universite"],
-  }
-  best_category = "general"
-  best_score = 0
-  for category, keywords in categories.items():
-    score = sum(1 for keyword in keywords if keyword in normalized)
-    if score > best_score:
-      best_category = category
-      best_score = score
-  confidence = 0.55 if best_category == "general" else min(0.95, 0.6 + (best_score * 0.1))
-  return best_category, confidence
-
-
-def extract_category_candidates(chunks: list[TextChunk]) -> list[Candidate]:
+  total = sum(counts.values())
   candidates: list[Candidate] = []
-  for chunk in chunks:
-    category, confidence = category_from_text(chunk.text)
+  for country, count in counts.items():
+    if country in labeled_quote:
+      score = 0.95
+      evidence_text, source_chunk_index = labeled_quote[country]
+    else:
+      score = round(0.55 + 0.35 * count / total, 4)
+      evidence_text, source_chunk_index = first_quote[country]
     candidates.append(
       Candidate(
-        value=category,
-        score=confidence,
-        evidence_text=chunk.text[:500],
-        source_chunk_index=chunk.index,
+        value=country,
+        score=score,
+        evidence_text=evidence_text,
+        source_chunk_index=source_chunk_index,
         metadata_source="rules",
       )
     )
   return candidates
+
+
+def _category_hits(normalized: str) -> Counter[str]:
+  hits: Counter[str] = Counter()
+  for category, keywords in CATEGORY_KEYWORDS.items():
+    count = sum(normalized.count(keyword) for keyword in keywords)
+    if count:
+      hits[category] = count
+  return hits
+
+
+def category_from_text(text: str) -> tuple[str, float]:
+  hits = _category_hits(normalize_for_matching(text))
+  if not hits:
+    return "general", 0.55
+  category, count = hits.most_common(1)[0]
+  return category, min(0.95, 0.6 + (count * 0.1))
+
+
+def _category_candidate(chunks: list[TextChunk], category: str, score: float) -> Candidate:
+  keywords = CATEGORY_KEYWORDS[category]
+  for chunk in chunks:
+    normalized, offsets = normalize_with_offsets(chunk.text)
+    positions = [(normalized.find(keyword), keyword) for keyword in keywords if keyword in normalized]
+    if positions:
+      start, keyword = min(positions)
+      return Candidate(
+        value=category,
+        score=score,
+        evidence_text=quote_around(chunk.text, offsets, start, start + len(keyword)),
+        source_chunk_index=chunk.index,
+        metadata_source="rules",
+      )
+  return Candidate(value=category, score=score, evidence_text="", source_chunk_index=chunks[0].index, metadata_source="rules")
+
+
+def extract_category_candidates(chunks: list[TextChunk]) -> list[Candidate]:
+  """The category named on the opening pages; failing that, a clear majority over the whole tender."""
+  if not chunks:
+    return []
+  opening = chunks[:CATEGORY_OPENING_CHUNKS]
+  opening_hits = _category_hits(normalize_for_matching(" ".join(chunk.text for chunk in opening)))
+  if opening_hits:
+    category, _ = opening_hits.most_common(1)[0]
+    return [_category_candidate(opening, category, 0.85)]
+
+  document_hits: Counter[str] = Counter()
+  for chunk in chunks:
+    document_hits.update(_category_hits(normalize_for_matching(chunk.text)))
+  if not document_hits:
+    return []
+  ranked = document_hits.most_common(2)
+  category, count = ranked[0]
+  runner_up = ranked[1][1] if len(ranked) > 1 else 0
+  if count < 3 or count < 2 * runner_up:
+    return []
+  return [_category_candidate(chunks, category, 0.65)]
+
+
+def _best_candidate_item(candidates: list[Candidate], fallback_value: str | None = None) -> dict[str, object]:
+  if not candidates:
+    return metadata_item(fallback_value, 0.0, "", None, "rules_fallback")
+  best = max(candidates, key=lambda candidate: candidate.score)
+  return metadata_item(best.value, best.score, best.evidence_text, best.source_chunk_index, best.metadata_source)
 
 
 def dedupe_candidates(candidates: list[Candidate]) -> list[Candidate]:
@@ -554,8 +628,6 @@ def resolve_task(task_name: str, relevant_chunks: list[TextChunk], all_chunks: l
   extractor_map = {
     "deadline": extract_deadline_candidates,
     "budget": extract_budget_candidates,
-    "country": extract_country_candidates,
-    "category": extract_category_candidates,
   }
   extractor = extractor_map[task_name]
   candidates = dedupe_candidates(extractor(relevant_chunks))
@@ -641,8 +713,6 @@ def resolve_task(task_name: str, relevant_chunks: list[TextChunk], all_chunks: l
 def build_metadata(chunks: list[TextChunk], language: str, confidence: float) -> dict[str, object]:
   deadline_chunks = select_relevant_chunks(chunks, "deadline", METADATA_TOP_CHUNKS)
   budget_chunks = select_relevant_chunks(chunks, "budget", METADATA_TOP_CHUNKS)
-  country_chunks = select_relevant_chunks(chunks, "country", METADATA_TOP_CHUNKS)
-  category_chunks = select_relevant_chunks(chunks, "category", METADATA_TOP_CHUNKS)
 
   return {
     "language": {
@@ -652,8 +722,10 @@ def build_metadata(chunks: list[TextChunk], language: str, confidence: float) ->
     },
     "deadline": resolve_task("deadline", deadline_chunks, chunks),
     "budget": resolve_task("budget", budget_chunks, chunks),
-    "country": resolve_task("country", country_chunks, chunks),
-    "category": resolve_task("category", category_chunks, chunks),
+    # Country and category need the whole document (label, opening pages, share of mentions), so they
+    # skip the top-chunk selection and the LLM tie-break that resolve_task applies.
+    "country": _best_candidate_item(extract_country_candidates(chunks)),
+    "category": _best_candidate_item(extract_category_candidates(chunks), fallback_value="general"),
   }
 
 

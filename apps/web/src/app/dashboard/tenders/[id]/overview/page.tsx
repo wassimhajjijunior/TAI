@@ -11,11 +11,12 @@ import { useTender } from "@/hooks/use-tender";
 import { getComplianceScore } from "@/lib/api/compliance";
 import { STAGE_DESCRIPTIONS, TENDER_STAGES } from "@/lib/api/normalize";
 import { formatBytes, formatDateTime, getStatusLabel } from "@/lib/utils";
+import { type FactKey, formatFact } from "@/lib/tender/facts";
 import type { Tender } from "@/types";
 
 const ANALYSIS_DONE = new Set(["qualified", "generating", "completed"]);
 
-const FACTS: Array<{ key: "submission_date" | "budget" | "country" | "category" | "language"; evidenceKey: string; label: string }> = [
+const FACTS: Array<{ key: FactKey; evidenceKey: string; label: string }> = [
   { key: "submission_date", evidenceKey: "deadline", label: "Submission deadline" },
   { key: "budget", evidenceKey: "budget", label: "Budget" },
   { key: "country", evidenceKey: "country", label: "Country" },
@@ -218,7 +219,7 @@ export default function TenderOverviewPage({ params }: { params: Promise<{ id: s
                   <div key={key}>
                     <p className="text-[10px] uppercase tracking-wider font-bold text-ink-3 mb-1">{label}</p>
                     <p className={`text-sm ${value ? "font-semibold text-ink" : "text-ink-3 italic"}`}>
-                      {value ?? "Not found in the document"}
+                      {value ? formatFact(key, value) : "Not stated in the tender"}
                     </p>
                     {value && evidence && (
                       <p className="text-xs text-ink-3 mt-1 line-clamp-2" title={evidence}>
