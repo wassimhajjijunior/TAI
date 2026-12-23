@@ -1,474 +1,207 @@
-# P2M-TAI — Procurement Intelligence Platform
+<div align="center">
 
-An AI platform that automates the tender-response lifecycle: ingest a tender document, extract and index its content, evaluate compliance, answer questions with retrieval-augmented generation, draft a grounded response, and export a submittable DOCX.
+# TAI · Tender intelligence
 
-![status](https://img.shields.io/badge/status-active-blue)
-![backend](https://img.shields.io/badge/backend-FastAPI-009688)
-![frontend](https://img.shields.io/badge/frontend-Next.js%2016-black)
-![db](https://img.shields.io/badge/database-Supabase%20%2B%20pgvector-3ECF8E)
-![queue](https://img.shields.io/badge/async-RabbitMQ-FF6600)
+**Know if a tender is worth bidding on, before you read it.**
 
----
+Upload a tender PDF. About 40 seconds later, TAI has read every page, pulled out the tender's own
+requirements, checked each one against your company, and given you a GO / NO-GO verdict with the
+clause behind every line.
 
-## Table of Contents
+[![CI](https://github.com/wassimhajjijunior/TAI/actions/workflows/ci.yml/badge.svg)](https://github.com/wassimhajjijunior/TAI/actions/workflows/ci.yml)
+![Next.js 16](https://img.shields.io/badge/Next.js-16-black)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688)
+![Supabase](https://img.shields.io/badge/Supabase-pgvector%20%2B%20Auth%20%2B%20RLS-3ECF8E)
+![RabbitMQ](https://img.shields.io/badge/RabbitMQ-8%20workers-FF6600)
 
-- [Overview](#overview)
-- [Problem](#problem)
-- [Solution](#solution)
-- [Key Features](#key-features)
-- [Architecture](#architecture)
-- [Processing Pipeline](#processing-pipeline)
-- [Technology Stack](#technology-stack)
-- [Repository Structure](#repository-structure)
-- [Data Model](#data-model)
-- [API Reference](#api-reference)
-- [Core Flows](#core-flows)
-- [Frontend Routes](#frontend-routes)
-- [Getting Started](#getting-started)
-- [Environment Variables](#environment-variables)
-- [Project Status](#project-status)
-- [Roadmap](#roadmap)
-- [Verification](#verification)
-- [Design Decisions](#design-decisions)
-- [Author](#author)
+![TAI landing page](docs/screenshots/landing.png)
+
+</div>
 
 ---
 
-## Overview
+## The problem
 
-**P2M-TAI** turns a tender PDF into a structured, actionable bid workspace. It combines a deterministic rules engine with retrieval-augmented generation (RAG) and large language models to reduce the manual effort of reading, qualifying, and answering procurement documents.
+A bid team gets a 50-page tender, in French, full of legal clauses. Someone spends a day reading it
+to find out whether the company can even bid. Often the answer is hidden on page 31: a registration
+requirement, a turnover threshold, a certification the company doesn't have.
 
-The system is a modern monorepo:
+TAI does that first read for them, and shows its work.
 
-- **`apps/web`** — Next.js 16 (App Router) dashboard.
-- **`apps/api`** — FastAPI backend with an event-driven document-processing pipeline.
-- **`packages/*`** — shared TypeScript types and UI primitives.
+## What happened on a real tender
 
-The backend is organized as a **modular monolith** with nine isolated service domains plus asynchronous workers, backed by Supabase (Postgres + `pgvector`), RabbitMQ, and Redis.
+The demo runs on a public UNDP tender: **travel services for the United Nations agencies in Tunisia**,
+48 pages, in French. The bidder is a fictional travel agency, Atlas Voyages Pro, based in Rabat, Morocco.
 
----
+| Time | What TAI did |
+|-----:|--------------|
+| 0 s | PDF received |
+| +6 s | Text extracted (digital pages read locally, only scans go to OCR) |
+| +9 s | Split into **424 passages**, language detected: French |
+| +33 s | All passages embedded for search |
+| **+39 s** | **19 requirements** extracted and checked: **5 met, 1 blocking, 13 to confirm** |
 
-## Problem
+**Verdict: NO-GO.** The tender requires the supplier to be legally registered in Tunisia
+(*"Le fournisseur doit être enregistré juridiquement en Tunisie…"*), and the company is registered in
+Morocco. A human would find that on a full read; TAI found it in under a minute and cited the clause.
 
-Procurement teams responding to tenders face a costly, error-prone workflow:
+![Qualification: 19 requirements, each with its clause and the reason for its status](docs/screenshots/qualification.png)
 
-- Tender documents are long, heterogeneous (PDF, scans, multi-language) and dense with legal clauses.
-- Eligibility requirements must be checked manually against company credentials.
-- Drafting a compliant, well-structured response takes days per bid.
-- Knowledge is locked in documents — answering a single question requires re-reading hundreds of pages.
+## What you can do with it
 
-The result: low win rates, missed deadlines, compliance failures, and high labor cost per bid.
+- **Qualify a tender.** The requirements come from the tender itself, not from a fixed checklist.
+  Each one gets *met*, *unmet* or *to confirm*, with the clause it comes from and a one-line reason.
+  One unmet mandatory requirement means NO-GO. You can override any line and the score updates.
+- **Ask it questions, in English, about a French tender.** Every answer quotes the passage it comes
+  from, so you can check it in seconds.
+- **See the key facts at a glance.** Deadline, budget, country and sector, each with the sentence
+  that proves it, or *"Not stated in the tender"* rather than a guess.
+- **Draft the response.** A first draft built from the tender, your company profile and the
+  requirements. Missing facts become `[TO COMPLETE]`, never invented. Export it to Word.
+- **Work in your own workspace.** Each company signs up into a private workspace; nobody else can see
+  its tenders. A public guided tour and a one-click demo workspace let anyone try it without signing up.
 
-## Solution
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/ask.png" alt="Ask in English about a French tender, with the cited passage"></td>
+    <td width="50%"><img src="docs/screenshots/requirements.png" alt="Requirements checked against the company, with reasons"></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/key-facts.png" alt="Key facts, each with the passage that proves it"></td>
+  </tr>
+</table>
 
-P2M-TAI applies a hybrid AI pipeline:
+## How it works
 
-1. **Ingest** — parse and OCR the tender; detect language; chunk and embed content.
-2. **Qualify** — an LLM extracts the tender's own requirements (with clause and source excerpt) and checks each one against the company profile, giving a GO / REVIEW / NO-GO.
-3. **Retrieve** — ground every answer in the source via vector search (`pgvector`).
-4. **Generate** — on demand, draft a response from the retrieved context, the company profile and the extracted requirements, with `[TO COMPLETE]` placeholders instead of invented facts.
-5. **Export** — produce a formatted DOCX ready for submission.
-
----
-
-## Key Features
-
-- **Document ingestion** — PDF/DOCX upload; digital PDFs are read locally (`pypdf`), only scanned pages go to Mistral OCR.
-- **Multilingual NLP** — language detection (`langdetect`), sentence-aware chunking (`chonkie`), key facts (deadline, budget, country) with source evidence. A 150-page tender is processed in seconds.
-- **Vector search** — BGE-M3 embeddings (1024-dim) in Supabase `pgvector`, HNSW-indexed, `match_chunks` RPC.
-- **AI qualification** — requirements extracted from the tender itself, each marked met / unmet / to confirm with a reason; any unmet mandatory requirement means NO-GO. Manual overrides rescore the tender.
-- **RAG Q&A** — ask questions, get grounded answers with page/section citations.
-- **Response generation** — LLM drafts (`openai/gpt-oss-120b` via Groq, set with `GROQ_MODEL`) organized by section, with citations.
-- **DOCX export** — `python-docx`-generated submission document with metadata, sections, and footer.
-- **Async choreography** — RabbitMQ event pipeline linking OCR → NLP → Embedding → Compliance → Notification.
-- **Observability-ready** — health checks across Supabase, RabbitMQ, and Redis; live document status via WebSocket.
-- **Modern UI** — Next.js 16, Tailwind v4, accessible component system.
-
----
-
-## Architecture
-
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                          Browser (Client)                             │
-│                 Next.js 16 App Router  ·  Port 3000                    │
-│   Sidebar · Dashboard · Tenders · Qualification · Response · Ask       │
-└───────────────┬───────────────────────────────────────┬──────────────┘
-                │  HTTP/REST (/api/v1)                   │  WebSocket
-                ▼                                        ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│                      FastAPI Backend  ·  Port 8100                     │
-│                                                                        │
-│  Routers (/api/v1):                                                    │
-│    documents   compliance   company   rag   generate   export   system │
-│                                                                        │
-│  Services (modular monolith):                                          │
-│    ingestion  ocr  nlp  embedding  compliance  rag  llm  export  notif │
-│                                                                        │
-│  Core: document_repository (Supabase REST) · rabbitmq · file_storage   │
-└───────┬─────────────────────┬─────────────────────┬──────────────────┘
-        │                     │                     │
-        ▼                     ▼                     ▼
-┌───────────────┐     ┌───────────────┐     ┌───────────────┐
-│   Supabase    │     │   RabbitMQ    │     │     Redis     │
-│ Postgres 15   │     │  p2m.events   │     │  cache/state  │
-│  + pgvector   │     │  5672/15672   │     │    6400       │
-└───────────────┘     └───────────────┘     └───────────────┘
+```mermaid
+flowchart LR
+    W["Web app<br/>Next.js 16"] -- "REST + Supabase JWT" --> A["API<br/>FastAPI"]
+    A -- "document_uploaded" --> MQ[("RabbitMQ")]
+    MQ --> OCR["OCR<br/>pypdf, Mistral OCR for scans"]
+    OCR --> NLP["NLP<br/>passages, language, key facts"]
+    NLP --> EMB["Embedding<br/>Mistral, 1024-d"]
+    EMB --> CMP["Compliance<br/>LLM requirements + verdict"]
+    CMP --> NOT["Notification"]
+    A <--> DB[("Supabase<br/>Postgres + pgvector<br/>Auth + row-level security")]
+    OCR & NLP & EMB & CMP --> DB
 ```
 
-**Layering principle:** routers handle HTTP only; services hold domain logic; `core` provides cross-cutting infrastructure (repository, messaging, storage). Workers consume broker events and advance document state independently of the API server.
+The API never does the slow work itself. An upload publishes an event; eight workers (OCR, NLP,
+embedding, compliance, notification, RAG, LLM, export) each consume one step and publish the next.
+The web app follows each stage as it completes.
 
----
+## Engineering decisions worth a look
 
-## Processing Pipeline
+**Retrieval that finds the answer, not the paragraph that talks about it.** Plain vector search put the
+passage holding the answer in the top 5 for **4 of 11** test questions. Tenders discuss each topic at
+length in their instructions but give the actual value in a data sheet of short table rows, and search
+ranked the discussion first: *"What is the submission deadline?"* found no date. Three changes brought
+it to **10 of 11**: the question is rewritten in the document's language, table-of-contents passages are
+dropped, and an LLM re-ranks 40 candidates, preferring passages that state a value.
+The eval is a script in the repo (`apps/api/scripts/eval_rag.py`), so every change is measured.
 
-Documents flow through an asynchronous, event-driven pipeline. Each worker consumes one event and publishes the next:
+**Workspaces isolated twice.** The API resolves the caller's workspace from the Supabase Auth token on
+every request, and Postgres row-level security enforces the same rule underneath, on all 13 tables. A
+tender from another workspace answers 404, not 403, so its existence isn't revealed either.
 
-```
-  Upload
-    │  POST /api/v1/documents
-    ▼
-ingestion ──► document_uploaded
-                   │
-                   ▼
-             ocr (pypdf · Mistral OCR for scans) ──► ocr_complete
-                   │
-                   ▼
-             nlp (chonkie · key facts) ──► nlp_completed
-                   │
-                   ▼
-             embedding (BGE-M3 · 1024-dim) ──► embedding_complete
-                   │
-                   ▼
-             compliance (LLM requirements + score) ──► compliance_completed
-                   │
-                   ▼
-             notification (SendGrid)   ──► email on qualified tenders
-```
+**Grounded or silent.** Answers cite their passage, drafts mark unknowns `[TO COMPLETE]`, and key facts
+show the sentence they come from. When the tender doesn't state a budget, TAI says so instead of
+picking the nearest number (an earlier version reported a year as the budget; there's a test for it now).
 
-Document status transitions:
+**Built to run on free tiers.** Digital PDFs are read locally and only scanned pages go to paid OCR.
+Language analysis used to make a translation call and an LLM call for every passage, about 850 calls and
+**5.6 minutes** on a 150-page tender, and nothing downstream used their output. Without them it takes
+**about 3 seconds**.
+LLM calls fit Groq's free limit of 8,000 tokens per minute, with retries and backoff.
 
-```
-uploaded → reading → indexing → qualifying → qualified → generating → completed
-                                                              └────────► failed
-```
+## Tech stack
 
-Workers run as independent processes (`python -m src.services.<domain>.run_worker`), decoupled from the FastAPI server.
+| | |
+|---|---|
+| **Web** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui |
+| **API** | FastAPI, Pydantic, Python 3.11 |
+| **AI** | Groq `openai/gpt-oss-120b` (requirements, answers, re-ranking, drafts) · Mistral `mistral-embed` (embeddings) · Mistral OCR (scans) |
+| **Data** | Supabase: Postgres, pgvector (HNSW), Auth, row-level security |
+| **Pipeline** | RabbitMQ, Redis, 8 Python workers |
+| **Delivery** | Docker Compose, GitHub Actions (tests, lint, type-check, production build) |
 
----
+## Run it locally
 
-## Technology Stack
+You need Docker, Node 20+, [uv](https://docs.astral.sh/uv/), a Supabase instance (self-hosted Docker,
+the Supabase CLI, or a cloud project) and two API keys: **Mistral** and **Groq**.
 
-| Layer | Technology |
-|-------|------------|
-| **Frontend** | Next.js 16 (App Router), React, TypeScript, Tailwind CSS v4, shadcn/ui (Base UI), Lucide icons |
-| **Backend** | FastAPI (Python 3.11+), Uvicorn, Pydantic |
-| **AI / OCR** | Mistral OCR (`mistral-ocr-latest`) |
-| **AI / LLM** | Groq (`openai/gpt-oss-120b` by default, `GROQ_MODEL` to change) |
-| **AI / Embeddings** | Hugging Face `BAAI/bge-m3` (1024-dim) via LangChain |
-| **NLP** | Chonkie (chunking), langdetect, regex key-fact extraction |
-| **RAG** | LangChain + Supabase `pgvector` (`match_chunks` RPC, HNSW) |
-| **Database** | Supabase (Postgres 15 + pgvector) via PostgREST |
-| **Messaging** | RabbitMQ (`pika`) |
-| **Cache** | Redis |
-| **Export** | python-docx |
-| **Email** | SendGrid |
-| **Infra** | Docker, Docker Compose |
+**1. Database.** Apply the migrations in `infra/supabase/migrations/` in order, 0001 to 0016. Run 0016
+as the table owner, in one transaction:
 
----
-
-## Repository Structure
-
-```
-P2M-TAI/
-├── apps/
-│   ├── api/                          # FastAPI backend
-│   │   ├── src/
-│   │   │   ├── app.py                # App factory, CORS, route registration
-│   │   │   ├── routers/              # HTTP layer (documents, compliance, rag, ...)
-│   │   │   ├── core/                 # document_repository, rabbitmq, file_storage
-│   │   │   └── services/             # ocr, nlp, embedding, compliance,
-│   │   │                             #   rag, llm, export, notification, ingestion
-│   │   ├── storage/                  # artifacts & uploaded documents (runtime)
-│   │   ├── requirements.txt
-│   │   └── .env.example
-│   └── web/                          # Next.js frontend
-│       ├── src/
-│       │   ├── app/                  # App Router pages (dashboard, tenders, ...)
-│       │   ├── components/           # ui, layout, auth, upload
-│       │   ├── lib/                  # api client, supabase, utils
-│       │   └── types/                # shared TypeScript interfaces
-│       └── .env.example
-├── packages/
-│   ├── shared-types/                 # cross-app TypeScript contracts
-│   └── ui/                           # shared UI primitives
-├── infra/
-│   ├── supabase/migrations/          # 0001–0013 SQL migrations
-│   └── docker/                       # messaging + local supabase compose
-├── docs/                             # architecture, roadmap, devops, testing
-├── docker-compose.yml                # full stack: API, 8 workers, web, RabbitMQ, Redis
-└── README.md
-```
-
----
-
-## Data Model
-
-Supabase schema, applied through `infra/supabase/migrations/` (13 versioned migrations):
-
-| Table | Purpose |
-|-------|---------|
-| `tenants` | Tenant isolation root |
-| `documents` | Uploaded tender records + processing status, metadata, `chunk_count` |
-| `chunks` | Extracted text segments + `embedding vector(1024)` (HNSW index) + metadata |
-| `requirements` | Extracted compliance requirements (`met`, `confidence`, `weight`, `actual_value`) |
-| `compliance_reports` | Per-document eligibility score + recommendation |
-| `company_profiles` | Company information used during qualification/generation |
-| `annexes` | Supporting credential documents |
-| `responses` | Generated draft responses + citations |
-| `exports` | Export records + status + storage reference |
-| `notifications` | Email events with idempotency (`event_id` unique index) |
-| `users` | Reserved for auth/ownership |
-
-RPC: `match_chunks(document_id, query_embedding, match_count)` — cosine distance (`<=>`), HNSW-accelerated.
-
----
-
-## API Reference
-
-All routes are prefixed with `/api/v1` (except the liveness probe). Interactive docs at `/docs` and `/redoc`.
-
-### Documents
-```
-POST   /api/v1/documents                       Upload a document (multipart: file)
-GET    /api/v1/documents                       List documents
-GET    /api/v1/documents/{id}                  Get document
-DELETE /api/v1/documents/{id}                  Delete document
-GET    /api/v1/documents/{id}/status           Processing status
-GET    /api/v1/documents/{id}/requirements     Extracted requirements
-GET    /api/v1/documents/{id}/ocr-artifact     OCR artifact
-```
-
-### Compliance
-```
-GET    /api/v1/documents/{id}/compliance                 Full report + requirements
-GET    /api/v1/documents/{id}/compliance/score           Score + go/no-go
-POST   /api/v1/documents/{id}/compliance/check           Trigger re-check
-PUT    /api/v1/documents/{id}/compliance/{req_id}        Update requirement status
-```
-
-### Company
-```
-GET    /api/v1/company/profile                 Get profile
-PUT    /api/v1/company/profile                 Update profile
-GET    /api/v1/company/annexes                 List annexes
-POST   /api/v1/company/annexes                 Upload annex
-```
-
-### RAG
-```
-POST   /api/v1/rag/query                        Semantic query (document_id, query, top_k)
-GET    /api/v1/documents/{id}/rag/history       Chat history
-DELETE /api/v1/documents/{id}/rag/history       Clear history
-```
-
-### Response Generation
-```
-POST   /api/v1/generate/response                          Generate a response
-GET    /api/v1/responses/{id}                             Get response
-PATCH  /api/v1/responses/{id}                             Update response
-GET    /api/v1/documents/{id}/responses                   List responses
-POST   /api/v1/documents/{id}/responses/generate         Generate for document
-GET    /api/v1/documents/{id}/responses/{rid}             Get document response
-PUT    /api/v1/documents/{id}/responses/{rid}             Update document response
-DELETE /api/v1/documents/{id}/responses/{rid}            Delete document response
-```
-
-### Export
-```
-POST   /api/v1/documents/{id}/export            Create DOCX export (response_id, format)
-GET    /api/v1/documents/{id}/exports           List exports
-GET    /api/v1/exports/{id}/download            Download export file
-```
-
-### System
-```
-GET    /api/v1/system/health                    Full health (Supabase, RabbitMQ, Redis)
-GET    /api/v1/system/messaging                 Broker connectivity
-GET    /api/v1/system/messaging/topology        Queues and exchanges
-GET    /api/v1/system/activity                  Activity log
-GET    /health                                  Liveness probe
-WS     /api/v1/live/documents                   Live document status stream
-```
-
----
-
-## Core Flows
-
-**Upload → Qualify → Export**
-1. `POST /api/v1/documents` saves the file and publishes `document_uploaded`.
-2. OCR → NLP → Embedding workers populate chunks and vectors.
-3. Compliance worker scores requirements and writes `compliance_reports`.
-4. Dashboard shows score and per-clause status at `/dashboard/tenders/{id}/qualification`.
-5. `POST /api/v1/documents/{id}/responses/generate` drafts a response.
-6. `POST /api/v1/documents/{id}/export` renders DOCX; `GET /api/v1/exports/{id}/download` retrieves it.
-
-**RAG Q&A**
-1. `POST /api/v1/rag/query` embeds the question.
-2. `match_chunks` retrieves the closest chunks.
-3. The LLM answers strictly from retrieved context; sources are returned with page/section.
-
----
-
-## Frontend Routes
-
-| Route | Description |
-|-------|-------------|
-| `/` | Landing page |
-| `/login`, `/register` | Authentication (Supabase) |
-| `/dashboard` | Overview: stats, recent tenders, quick actions |
-| `/dashboard/tenders` | Tender library |
-| `/dashboard/tenders/new` | Upload a tender |
-| `/dashboard/tenders/{id}/overview` | Document metadata and processing timeline |
-| `/dashboard/tenders/{id}/qualification` | Compliance score, go/no-go, clause checklist |
-| `/dashboard/tenders/{id}/response` | Draft response editor |
-| `/dashboard/tenders/{id}/ask` | RAG chat |
-| `/dashboard/tenders/{id}/exports` | Export management |
-| `/dashboard/company/profile` | Company profile |
-| `/dashboard/company/credentials` | Credentials/annexes |
-| `/dashboard/activity` | System health and activity |
-
----
-
-## Getting Started
-
-### Prerequisites
-- Node.js 20+
-- Python 3.11+
-- Docker (for RabbitMQ, Redis, and optionally local Supabase)
-
-### Option 1 — Docker (full stack)
 ```bash
-# 1. Start Supabase (local CLI: `supabase start`, or use a hosted project)
-# 2. Fill apps/api/.env from apps/api/.env.example
+psql "$DATABASE_URL" -1 -f infra/supabase/migrations/0016_multi_tenant_auth.sql   # as supabase_admin
+```
+
+**2. Configuration.**
+- `apps/api/.env` from `apps/api/.env.example`: Supabase URL and keys, `MISTRAL_API_KEY`, `GROQ_API_KEY`.
+- Root `.env`: `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`. They are baked into the
+  web image at build time, so set them before building.
+
+**3. Start everything.**
+
+```bash
 docker compose up --build -d
 ```
+
+**4. Create the demo workspace.**
+
+```bash
+cd apps/api
+uv run --no-project --with-requirements requirements.txt python scripts/seed_demo.py
+```
+
+Open **http://localhost:3000**. Click **Try the live app** (demo account `demo@example.com` /
+`tai-demo-2026`), or create your own workspace and upload any tender PDF.
+
 | Service | URL |
 |---------|-----|
-| Frontend | http://localhost:3000 |
-| API | http://localhost:8100 |
-| API docs | http://localhost:8100/docs |
-| RabbitMQ UI | http://localhost:15672 (admin/admin) |
+| Web app | http://localhost:3000 |
+| API and its docs | http://localhost:8100/docs |
+| RabbitMQ console | http://localhost:15672 |
 
-The compose file runs the API and all 8 pipeline workers (OCR, NLP, embedding, compliance, notification, RAG, LLM, export). They share one storage volume.
-
-> Supabase is not in the compose file: set `SUPABASE_URL` in `apps/api/.env` to a hosted project or a local Supabase CLI instance. A `localhost` URL is rewritten to `host.docker.internal` inside the containers.
-
-### Option 2 — Local development
-```bash
-# Backend
-cd apps/api
-python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn src.app:app --reload --port 8100
-
-# Pipeline workers (one terminal each, from apps/api)
-python -m src.services.ocr.run_worker        # also: nlp, embedding, compliance,
-                                             # notification, rag, llm, export
-
-# Frontend (new terminal)
-cd apps/web
-npm install
-npm run dev
-```
-
-Detailed local testing steps: see [`docs/LOCAL_TESTING.md`](docs/LOCAL_TESTING.md).
-
----
-
-## Environment Variables
-
-### Backend (`apps/api/.env`)
-| Variable | Description |
-|----------|-------------|
-| `SUPABASE_URL` | Supabase project URL |
-| `SUPABASE_ANON_KEY` | Supabase anon key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key |
-| `API_ALLOWED_ORIGINS` | Comma-separated CORS origins |
-| `RABBITMQ_URL` | AMQP connection URL |
-| `REDIS_URL` | Redis connection URL |
-| `MISTRAL_API_KEY` | Mistral (OCR) key |
-| `GROQ_API_KEY` | Groq (LLM) key |
-| `HF_TOKEN` | Hugging Face token (embeddings) |
-| `LANGCHAIN_EMBEDDING_MODEL` | Embedding model id (default `BAAI/bge-m3`) |
-| `LANGCHAIN_GROQ_METADATA_MODEL` | Metadata-extraction model id |
-| `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `NOTIFICATION_RECIPIENT_EMAIL` | Email notifications |
-| `WEB_BASE_URL` | Frontend base URL (for links) |
-
-### Frontend (`apps/web/.env.local`)
-| Variable | Description |
-|----------|-------------|
-| `NEXT_PUBLIC_API_URL` | Backend base URL (default `http://localhost:8100`; client normalizes to `/api/v1`) |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key |
-
----
-
-## Project Status
-
-A real backend engine backs a demo-mode frontend. Maturity by layer:
-
-| Layer | Status | Notes |
-|-------|--------|-------|
-| AI service pipeline | Done | OCR, NLP, embeddings, RAG, LLM, export, notification implemented |
-| Database schema | Done | 13 migrations, pgvector + HNSW |
-| API surface | Partial | Most endpoints live; auth/tenant + a few stubs pending |
-| Frontend | Demo | Pages render with mock data; backend wiring is in progress |
-| Auth | In progress | Supabase forms present; session/route-guard/JWT in progress |
-| Tests / CI | Planned | Not yet implemented |
-
-See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full gap analysis and plan.
-
-## Roadmap
-
-High-level next milestones:
-1. Wire frontend pages to the live API (with mock fallback).
-2. Authentication and multi-tenant authorization end-to-end.
-3. Complete remaining stubs (annexes, activity log, RAG history).
-4. Automated tests and CI.
-5. DevOps deployment and observability (see [`docs/DEVOPS_PLAN.md`](docs/DEVOPS_PLAN.md)).
-
----
-
-## Verification
+### Tests
 
 ```bash
-# Backend syntax
-python -m compileall -q apps/api/src
-
-# Frontend typecheck + production build
-cd apps/web && npx tsc --noEmit && npx next build
+cd apps/api && uvx --with-requirements requirements.txt --with httpx pytest -q   # 53 tests
+npm run typecheck:web && npm run build:web
 ```
-All three currently pass.
 
----
+CI runs both on every push.
 
-## Design Decisions
+## Project layout
 
-- **Modular monolith over microservices** — nine clear service domains within one deployable; extracted to services only when a boundary demands independent scaling.
-- **Supabase (Postgres + pgvector) over a dedicated vector DB** — one store for relational + vector data, fewer moving parts.
-- **Event-driven pipeline** — long-running OCR/embedding work is decoupled from HTTP request latency; workers scale independently.
-- **Hybrid rules + LLM compliance** — deterministic rule evaluation for auditability, LLM assistance for language-heavy clauses.
-- **Citations everywhere** — RAG answers and generated responses always reference source clauses to preserve trust and auditability.
+```
+apps/
+  api/            FastAPI app, the 8 pipeline workers, scripts (seed, reset, smoke test, eval)
+    src/routers/    HTTP only
+    src/services/   ocr, nlp, embedding, compliance, rag, llm, export, notification, ingestion
+    src/core/       auth, tenant access, repository, messaging, storage
+  web/            Next.js app: landing, guided demo, auth, onboarding, dashboard
+infra/supabase/   SQL migrations 0001-0016
+docs/             reference and screenshots
+```
 
----
+API routes, data model, configuration and scripts are documented in [docs/REFERENCE.md](docs/REFERENCE.md).
+
+## Known limitations
+
+TAI is a working end-to-end product, built and run locally. What it doesn't do yet:
+
+- **It isn't deployed publicly.** It runs on Docker Compose on one machine.
+- **The shared demo workspace can be edited** by visitors; `scripts/reset_demo.py` puts it back.
+- **Password-reset e-mails** need SMTP configured on Supabase.
+- **1 of the 11 retrieval test questions still misses**: the answer sits in one row of a data-sheet
+  table. Splitting tables row by row is the planned fix.
+- **Key facts are rule-based** and recognize a fixed list of countries and sectors.
+- **Response drafts and the Word export work, but haven't been tuned** for quality.
+- **One tender at a time** on Groq's free tier.
+- **Migrations are applied by hand**, and the browser walkthroughs aren't in CI yet.
 
 ## Author
 
-**Wassim Hajji**
-- GitHub: [@wassimhajjijunior](https://github.com/wassimhajjijunior)
-- LinkedIn: [linkedin.com/in/hajji-wassim](https://linkedin.com/in/hajji-wassim)
-
----
-
-<sub>Built with FastAPI, Next.js, Supabase, pgvector, RabbitMQ, and LangChain.</sub>
+**Wassim Hajji** · [GitHub](https://github.com/wassimhajjijunior) · [LinkedIn](https://linkedin.com/in/hajji-wassim)
