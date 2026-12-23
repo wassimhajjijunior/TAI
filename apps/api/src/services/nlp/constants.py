@@ -64,3 +64,26 @@ TASK_KEYWORDS: dict[str, list[str]] = {
     "formation",
   ],
 }
+
+# A budget is only read next to words that announce one. Plain "montant" is left out on purpose:
+# tenders use it for the bid security and penalties far more often than for the contract value.
+BUDGET_CONTEXT_KEYWORDS: list[str] = [
+  "budget",
+  "montant estime",
+  "montant previsionnel",
+  "montant global estime",
+  "valeur estimee",
+  "valeur du marche",
+  "prix estime",
+  "cout estime",
+  "cout total",
+  "enveloppe budgetaire",
+  "enveloppe financiere",
+  "estimated value",
+  "estimated budget",
+  "estimated cost",
+  "contract value",
+]
+
+# The tender's subject is stated on its first pages; the category is read there first.
+CATEGORY_OPENING_CHUNKS = 3

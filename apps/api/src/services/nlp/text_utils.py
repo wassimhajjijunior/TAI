@@ -13,6 +13,53 @@ def normalize_for_matching(value: str) -> str:
   return re.sub(r"\s+", " ", without_diacritics).strip()
 
 
+def normalize_with_offsets(value: str) -> tuple[str, list[int]]:
+  """normalize_for_matching, plus the index in `value` of every normalized character.
+
+  Matching runs on normalized text; the offsets let us quote the original text back to the user.
+  """
+  characters: list[str] = []
+  offsets: list[int] = []
+  for index, character in enumerate(value):
+    if character.isspace():
+      if characters and characters[-1] != " ":
+        characters.append(" ")
+        offsets.append(index)
+      continue
+    for normalized in strip_diacritics(character.lower()):
+      characters.append(normalized)
+      offsets.append(index)
+  if characters and characters[-1] == " ":
+    characters.pop()
+    offsets.pop()
+  return "".join(characters), offsets
+
+
+def quote_around(value: str, offsets: list[int], start: int, end: int, before: int = 60, after: int = 160) -> str:
+  """The original text around normalized span [start, end), trimmed to whole words.
+
+  Little context before the match and more after it: the quote is shown clamped to two lines, and
+  the value itself must stay visible.
+  """
+  if not offsets:
+    return value[: before + after].strip()
+  start = max(0, min(start, len(offsets) - 1))
+  end = max(start + 1, min(end, len(offsets)))
+  original_start = offsets[start]
+  original_end = offsets[end - 1] + 1
+  window_start = max(0, original_start - before)
+  window_end = min(len(value), original_end + after)
+  if window_start > 0:
+    next_space = value.find(" ", window_start, original_start)
+    window_start = next_space + 1 if next_space != -1 else window_start
+  if window_end < len(value):
+    last_space = value.rfind(" ", original_end, window_end)
+    window_end = last_space if last_space != -1 else window_end
+  snippet = re.sub(r"[_.…]{4,}", " … ", value[window_start:window_end])
+  snippet = re.sub(r"\s+", " ", snippet).strip()
+  return f"{'… ' if window_start > 0 else ''}{snippet}{' …' if window_end < len(value) else ''}"
+
+
 def clean_text_preserve_structure(raw_text: str) -> str:
   text = raw_text.encode("utf-8", errors="replace").decode("utf-8", errors="replace")
   text = unicodedata.normalize("NFC", text)
