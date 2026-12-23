@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, authHeaders, redirectToLogin } from './client';
 import { getApiBaseUrl } from '@/lib/utils';
 import { toExport } from './normalize';
 import type { Export } from '@/types';
@@ -15,6 +15,24 @@ export async function createExport(tenderId: string, responseId?: string): Promi
   );
 }
 
-export function getExportDownloadUrl(exportId: string): string {
-  return `${getApiBaseUrl()}/exports/${exportId}/download`;
+/** Downloads an export with the user's token (a plain link cannot send it) and saves it. */
+export async function downloadExport(exportId: string, fallbackName = 'tender-response.docx'): Promise<void> {
+  const response = await fetch(`${getApiBaseUrl()}/exports/${exportId}/download`, {
+    headers: await authHeaders(),
+  });
+  if (response.status === 401) {
+    redirectToLogin();
+  }
+  if (!response.ok) {
+    throw new Error(`Download failed (HTTP ${response.status})`);
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+  const filename = match ? decodeURIComponent(match[1]) : fallbackName;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
 }

@@ -39,7 +39,6 @@ def get_messaging_topology() -> dict[str, object]:
 
 
 def get_activity_logs(
-    tenant_id: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, object]:

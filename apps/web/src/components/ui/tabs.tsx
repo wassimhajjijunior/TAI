@@ -18,7 +18,7 @@ interface TabsProps {
 
 export function Tabs({ tabs, activeTab, onTabChange, className }: TabsProps) {
   return (
-    <div className={cn("flex border-b border-[#C3C6D7]/20", className)}>
+    <div className={cn("flex border-b border-line-strong/20", className)}>
       {tabs.map((tab) => (
         <button
           key={tab.id}
@@ -26,13 +26,13 @@ export function Tabs({ tabs, activeTab, onTabChange, className }: TabsProps) {
           className={cn(
             "px-6 py-3 text-sm font-semibold transition-colors relative",
             activeTab === tab.id
-              ? "text-[#004AC6] border-b-2 border-[#004AC6]"
-              : "text-[#434655] hover:text-[#131B2E]"
+              ? "text-brand border-b-2 border-brand"
+              : "text-ink-2 hover:text-ink"
           )}
         >
           {tab.label}
           {tab.badge !== undefined && (
-            <span className="ml-2 px-1.5 py-0.5 text-[10px] bg-[#EAEDFF] rounded-full">
+            <span className="ml-2 px-1.5 py-0.5 text-[10px] bg-brand-soft rounded-full">
               {tab.badge}
             </span>
           )}

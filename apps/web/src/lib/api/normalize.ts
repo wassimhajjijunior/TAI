@@ -107,13 +107,19 @@ function toMetadata(raw: unknown): TenderMetadata | undefined {
   };
 }
 
+/** Stored names carry an upload id prefix ("<uuid>__name.pdf"); people only need the name. */
+export function displayFilename(filename: string | undefined): string {
+  if (!filename) return "Untitled document";
+  return filename.replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}__/i, "").replace(/_/g, " ");
+}
+
 export function toTender(dto: unknown): Tender {
   const d = asDict(dto);
   const rawStatus = str(d.status);
   const createdAt = str(d.created_at) ?? new Date().toISOString();
   return {
     id: String(d.id ?? ""),
-    filename: str(d.filename) ?? "Untitled document",
+    filename: displayFilename(str(d.filename)),
     status: mapStatus(rawStatus),
     raw_status: rawStatus,
     created_at: createdAt,

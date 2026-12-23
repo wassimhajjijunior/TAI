@@ -4,7 +4,8 @@ from fastapi import HTTPException
 from fastapi.responses import FileResponse
 
 from ..core import document_repository
-from ..services.ingestion.constants import DEFAULT_TENANT_ID
+from ..core.access import require_document, require_export
+from ..core.auth import CurrentTenant
 
 EXPORT_ENDPOINTS = [
     "POST /api/v1/documents/{id}/export",
@@ -34,20 +35,19 @@ def _to_export_dto(export: dict[str, object]) -> dict[str, object]:
 # Plain `def`: DOCX generation is blocking work, so FastAPI runs it in a thread.
 def export_document(
     document_id: str,
+    tenant: CurrentTenant,
     payload: dict[str, object] | None = None,
-    tenant_id: str | None = None,
 ) -> dict[str, object]:
     """Export a draft response to DOCX. Uses the latest draft if no response_id is given."""
     from ..services.export.worker import export_to_docx
 
     payload = payload or {}
-    tenant_id = tenant_id or DEFAULT_TENANT_ID
+    tenant_id = tenant.tenant_id
     format_type = str(payload.get("format") or payload.get("type") or "docx")
     if format_type != "docx":
         raise HTTPException(status_code=400, detail="Only DOCX export is supported")
 
-    if document_repository.get_document(document_id, tenant_id) is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+    require_document(document_id, tenant)
 
     response_id = str(payload.get("response_id") or "")
     if not response_id:
@@ -72,16 +72,15 @@ def export_document(
     return _to_export_dto(dict(export))
 
 
-def list_document_exports(document_id: str, tenant_id: str | None = None) -> dict[str, object]:
-    exports = document_repository.list_exports(document_id, tenant_id or DEFAULT_TENANT_ID)
+def list_document_exports(document_id: str, tenant: CurrentTenant) -> dict[str, object]:
+    require_document(document_id, tenant)
+    exports = document_repository.list_exports(document_id, tenant.tenant_id)
     items = [_to_export_dto(dict(export)) for export in exports]
     return {"items": items, "total": len(items)}
 
 
-def download_export(export_id: str) -> FileResponse:
-    export = document_repository.get_export(export_id)
-    if export is None:
-        raise HTTPException(status_code=404, detail="Export not found")
+def download_export(export_id: str, tenant: CurrentTenant) -> FileResponse:
+    export = require_export(export_id, tenant)
 
     file_path = str(export.get("file_path", ""))
     if not file_path or not Path(file_path).exists():

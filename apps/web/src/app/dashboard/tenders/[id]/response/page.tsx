@@ -14,7 +14,7 @@ import {
   getDraftResponses,
   updateDraftResponse,
 } from "@/lib/api/responses";
-import { createExport, getExportDownloadUrl } from "@/lib/api/exports";
+import { createExport, downloadExport } from "@/lib/api/exports";
 import { formatDateTime } from "@/lib/utils";
 import type { DraftResponse } from "@/types";
 
@@ -108,7 +108,7 @@ export default function ResponsePage({
     try {
       if (isDirty) await handleSave();
       const created = await createExport(id, selectedResponse.id);
-      window.location.href = getExportDownloadUrl(created.id);
+      await downloadExport(created.id);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Export failed");
     } finally {
@@ -151,12 +151,10 @@ export default function ResponsePage({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold font-headline tracking-tight text-[#131B2E]">
-            Draft Responses
-          </h1>
-          <p className="text-[#434655] mt-1">AI drafts grounded in the tender, ready to edit and export</p>
+          <h2 className="font-display text-xl font-semibold text-ink">Response draft</h2>
+          <p className="text-ink-2 mt-1">Drafts grounded in the tender, ready to edit and export.</p>
         </div>
         <Button variant="primary" onClick={() => void handleGenerate()} disabled={generating}>
           {generating ? (
@@ -177,25 +175,25 @@ export default function ResponsePage({
 
       {ConfirmDialog}
       {actionError && (
-        <div className="p-4 bg-[#FFDAD6] text-[#BA1A1A] rounded-xl text-sm">{actionError}</div>
+        <div className="p-4 bg-danger-soft text-danger rounded-xl text-sm">{actionError}</div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-1">
-          <div className="p-4 border-b border-[#C3C6D7]/20">
-            <h2 className="font-headline text-sm font-bold text-[#131B2E]">Saved Drafts</h2>
+          <div className="p-4 border-b border-line-strong/20">
+            <h2 className="font-headline text-sm font-bold text-ink">Saved Drafts</h2>
           </div>
-          <div className="divide-y divide-[#C3C6D7]/20 max-h-[500px] overflow-y-auto">
+          <div className="divide-y divide-line-strong/20 max-h-[500px] overflow-y-auto">
             {responses.length === 0 ? (
-              <div className="p-4 text-center text-sm text-[#434655]">
+              <div className="p-4 text-center text-sm text-ink-2">
                 No drafts yet. Generate a response to get started.
               </div>
             ) : (
               responses.map((response) => (
                 <div
                   key={response.id}
-                  className={`p-4 cursor-pointer hover:bg-[#F2F3FF] transition-colors ${
-                    selectedResponse?.id === response.id ? "bg-[#F2F3FF]" : ""
+                  className={`p-4 cursor-pointer hover:bg-brand-softer transition-colors ${
+                    selectedResponse?.id === response.id ? "bg-brand-softer" : ""
                   }`}
                   onClick={() => {
                     setSelectedResponse(response);
@@ -212,15 +210,15 @@ export default function ResponsePage({
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-[#131B2E] truncate">{response.filename}</p>
-                      <p className="text-xs text-[#737686] mt-1">{formatDateTime(response.updated_at)}</p>
+                      <p className="text-sm font-semibold text-ink truncate">{response.filename}</p>
+                      <p className="text-xs text-ink-3 mt-1">{formatDateTime(response.updated_at)}</p>
                     </div>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         void handleDelete(response.id);
                       }}
-                      className="p-1 text-[#737686] hover:text-[#BA1A1A] transition-colors"
+                      className="p-1 text-ink-3 hover:text-danger transition-colors"
                       disabled={deleting === response.id}
                       aria-label="Delete draft"
                     >
@@ -244,10 +242,10 @@ export default function ResponsePage({
             <CardContent className="p-6 space-y-4">
               <div className="flex justify-between items-center">
                 <div>
-                  <h2 className="font-headline text-lg font-bold text-[#131B2E]">{selectedResponse.filename}</h2>
-                  <p className="text-sm text-[#737686]">
+                  <h2 className="font-headline text-lg font-bold text-ink">{selectedResponse.filename}</h2>
+                  <p className="text-sm text-ink-3">
                     Last edited {formatDateTime(selectedResponse.updated_at)}
-                    {isDirty && <span className="text-[#B45309] font-semibold"> · Unsaved changes</span>}
+                    {isDirty && <span className="text-warn font-semibold"> · Unsaved changes</span>}
                   </p>
                 </div>
                 <div className="flex gap-2">
@@ -284,9 +282,9 @@ export default function ResponsePage({
                 className="min-h-[400px] font-mono text-sm"
                 placeholder="Response content will appear here..."
               />
-              <p className="text-xs text-[#737686]">
+              <p className="text-xs text-ink-3">
                 Review and edit the draft before submitting. Citations like [Excerpt 3] point to the tender passages the AI used.{" "}
-                <Link href={`/dashboard/tenders/${id}/exports`} className="text-[#004AC6] hover:underline">
+                <Link href={`/dashboard/tenders/${id}/exports`} className="text-brand hover:underline">
                   See all exports
                 </Link>
               </p>
@@ -294,13 +292,13 @@ export default function ResponsePage({
           ) : (
             <CardContent className="p-6">
               <div className="flex flex-col items-center justify-center py-12 text-center">
-                <div className="w-16 h-16 rounded-full bg-[#EAEDFF] flex items-center justify-center mb-4">
-                  <svg className="w-8 h-8 text-[#004AC6]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <div className="w-16 h-16 rounded-full bg-brand-soft flex items-center justify-center mb-4">
+                  <svg className="w-8 h-8 text-brand" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
                 </div>
-                <h3 className="font-headline text-lg font-bold text-[#131B2E] mb-2">Select a draft to edit</h3>
-                <p className="text-sm text-[#434655] max-w-md">
+                <h3 className="font-headline text-lg font-bold text-ink mb-2">Select a draft to edit</h3>
+                <p className="text-sm text-ink-2 max-w-md">
                   Choose a draft from the list, or generate a new response to get started.
                 </p>
               </div>

@@ -25,7 +25,8 @@ jobs:
       - name: Lint the qualification module
         run: uvx ruff check src/core/company_profile.py src/services/compliance tests
       - name: Unit tests
-        run: uvx pytest -q
+        # FastAPI's TestClient needs the API's dependencies plus httpx.
+        run: uvx --with-requirements requirements.txt --with httpx pytest -q
 
   web:
     name: Web (type-check and build)

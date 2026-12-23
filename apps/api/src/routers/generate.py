@@ -2,7 +2,8 @@ from typing import cast
 
 from fastapi import HTTPException
 
-from ..services.ingestion.constants import DEFAULT_TENANT_ID
+from ..core.access import require_document, require_response
+from ..core.auth import CurrentTenant
 
 GENERATE_ENDPOINTS = [
     "POST /api/v1/generate/response",
@@ -19,16 +20,16 @@ GENERATE_ENDPOINTS = [
 # Plain `def` (not async): FastAPI runs it in a worker thread, so the slow
 # embedding + LLM calls don't block the event loop for other requests.
 def generate_response(
+    tenant: CurrentTenant,
     document_id: str | None = None,
     payload: dict[str, object] | None = None,
-    tenant_id: str | None = None,
 ) -> dict[str, object]:
     from ..core import document_repository
     from ..services.llm.worker import process_generation_manual
 
     payload = payload or {}
     document_id = document_id or str(payload.get("document_id", ""))
-    tenant_id = tenant_id or DEFAULT_TENANT_ID
+    tenant_id = tenant.tenant_id
     query = str(payload.get("query", ""))
     sections = cast(
         list[str], payload.get("sections", ["technical", "financial", "administrative"])
@@ -37,9 +38,7 @@ def generate_response(
     if not document_id:
         raise HTTPException(status_code=400, detail="document_id is required")
 
-    document = document_repository.get_document(document_id, tenant_id)
-    if document is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+    document = require_document(document_id, tenant)
 
     valid_statuses = {
         "embedding_complete",
@@ -65,12 +64,8 @@ def generate_response(
         raise HTTPException(status_code=502, detail=f"Generation failed: {error}") from error
 
 
-def get_response(response_id: str, tenant_id: str | None = None) -> dict[str, object]:
-    from ..core import document_repository
-
-    response = document_repository.get_response(response_id)
-    if response is None:
-        raise HTTPException(status_code=404, detail="Response not found")
+def get_response(response_id: str, tenant: CurrentTenant) -> dict[str, object]:
+    response = require_response(response_id, tenant)
 
     return {
         "id": response["id"],
@@ -83,7 +78,7 @@ def get_response(response_id: str, tenant_id: str | None = None) -> dict[str, ob
 
 
 def patch_response(
-    response_id: str, payload: dict[str, object], tenant_id: str | None = None
+    response_id: str, payload: dict[str, object], tenant: CurrentTenant
 ) -> dict[str, object]:
     from ..core import document_repository
 
@@ -91,24 +86,24 @@ def patch_response(
     if not content:
         raise HTTPException(status_code=400, detail="content is required")
 
-    existing = document_repository.get_response(response_id)
-    if existing is None:
-        raise HTTPException(status_code=404, detail="Response not found")
+    require_response(response_id, tenant)
 
     updated = document_repository.update_response(response_id, content)
     if not updated:
         raise HTTPException(status_code=500, detail="Failed to update response")
 
-    return get_response(response_id, tenant_id)
+    return get_response(response_id, tenant)
 
 
 def list_document_responses(
     document_id: str,
-    tenant_id: str | None = None,
+    tenant: CurrentTenant,
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, object]:
     from ..core import document_repository
+
+    require_document(document_id, tenant)
 
     records = document_repository.list_responses(document_id)
     total = len(records)
@@ -126,9 +121,14 @@ def list_document_responses(
 def delete_document_response(
     document_id: str,
     response_id: str,
-    tenant_id: str | None = None,
+    tenant: CurrentTenant,
 ) -> dict[str, str]:
     from ..core import document_repository
+
+    require_document(document_id, tenant)
+    response = require_response(response_id, tenant)
+    if str(response["document_id"]) != document_id:
+        raise HTTPException(status_code=404, detail="Response not found")
 
     deleted = document_repository.delete_response(response_id)
     if not deleted:

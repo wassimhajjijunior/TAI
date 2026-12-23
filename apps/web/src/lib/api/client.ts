@@ -1,10 +1,32 @@
 import { getApiBaseUrl } from "@/lib/utils";
+import { supabaseClient } from "@/lib/supabase/client";
+
+/** The signed-in user's Supabase access token; the API resolves the tenant from it. */
+export async function getAccessToken(): Promise<string | null> {
+  const { data } = await supabaseClient.auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
+export async function authHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
+  const token = await getAccessToken();
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
+/** Session expired or revoked: send the user back to log in, then return them here. */
+export function redirectToLogin(): void {
+  if (typeof window === 'undefined' || window.location.pathname.startsWith('/login')) return;
+  const next = encodeURIComponent(window.location.pathname + window.location.search);
+  window.location.assign(`/login?next=${next}&reason=expired`);
+}
 
 interface FetchOptions extends RequestInit {
   params?: Record<string, string | number | undefined>;
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
+  if (response.status === 401) {
+    redirectToLogin();
+  }
   if (!response.ok) {
     const body: { detail?: unknown } = await response.json().catch(() => ({}));
     const detail = body.detail;
@@ -14,6 +36,9 @@ async function handleResponse<T>(response: Response): Promise<T> {
     } else if (Array.isArray(detail)) {
       // FastAPI validation errors: [{ loc, msg, ... }]
       message = detail.map((item) => (item && typeof item === 'object' && 'msg' in item ? String(item.msg) : String(item))).join('; ');
+    } else if (detail && typeof detail === 'object' && 'message' in detail) {
+      // API domain errors: { message, code, field }
+      message = String(detail.message);
     }
     throw new Error(message);
   }
@@ -21,8 +46,9 @@ async function handleResponse<T>(response: Response): Promise<T> {
 }
 
 async function send(input: string, init: RequestInit): Promise<Response> {
+  const headers = await authHeaders((init.headers as Record<string, string> | undefined) ?? {});
   try {
-    return await fetch(input, init);
+    return await fetch(input, { ...init, headers });
   } catch {
     throw new Error('Cannot reach the API. Is the backend running?');
   }

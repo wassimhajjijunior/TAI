@@ -4,7 +4,8 @@ from fastapi import HTTPException
 
 from ..core import document_repository
 from ..core.llm_config import groq_model
-from ..services.ingestion.constants import DEFAULT_TENANT_ID
+from ..core.access import require_document
+from ..core.auth import CurrentTenant
 
 logger = logging.getLogger(__name__)
 
@@ -17,11 +18,11 @@ RAG_ENDPOINTS = [
 
 # Plain `def` (not async): runs in a worker thread so the embedding + LLM calls
 # don't block the event loop.
-def rag_query(
-    payload: dict[str, object], tenant_id: str | None = None
-) -> dict[str, object]:
-    from ..services.embedding.client import request_embeddings
-    from ..services.rag.client import search_similar_chunks
+def rag_query(payload: dict[str, object], tenant: CurrentTenant) -> dict[str, object]:
+    from ..services.rag.question_retrieval import (
+        document_language,
+        retrieve_for_question,
+    )
 
     document_id = str(payload.get("document_id", ""))
     query = str(payload.get("query", ""))
@@ -40,19 +41,13 @@ def rag_query(
     if not query:
         raise HTTPException(status_code=400, detail="query is required")
 
-    tenant_id = tenant_id or str(payload.get("tenant_id", "")) or DEFAULT_TENANT_ID
+    document = require_document(document_id, tenant)
 
-    document = document_repository.get_document(document_id, tenant_id)
-    if document is None:
-        raise HTTPException(status_code=404, detail="Document not found")
-
-    query_embeddings = request_embeddings([query])
-    query_embedding = query_embeddings[0]
-
-    chunks = search_similar_chunks(
+    chunks = retrieve_for_question(
         document_id=document_id,
-        query_embedding=query_embedding,
+        question=query,
         top_k=top_k,
+        language=document_language(document.metadata),
     )
 
     answer = "No relevant information found in the document for this query."
@@ -66,8 +61,9 @@ def rag_query(
         context = "\n\n---\n\n".join(context_parts)
 
         try:
+            from langchain_core.messages import HumanMessage, SystemMessage
+
             from ..services.llm.client import _load_langchain_groq_chat_model
-            from langchain_core.messages import SystemMessage, HumanMessage
 
             chat_model = _load_langchain_groq_chat_model(
                 model=groq_model(),
@@ -117,11 +113,13 @@ def rag_query(
     }
 
 
-def get_rag_history(document_id: str) -> dict[str, list[dict[str, object]]]:
+def get_rag_history(document_id: str, tenant: CurrentTenant) -> dict[str, list[dict[str, object]]]:
+    require_document(document_id, tenant)
     return {"messages": document_repository.list_rag_messages(document_id)}
 
 
-def clear_rag_history(document_id: str) -> dict[str, str]:
+def clear_rag_history(document_id: str, tenant: CurrentTenant) -> dict[str, str]:
+    require_document(document_id, tenant)
     document_repository.clear_rag_messages(document_id)
     return {"status": "cleared"}
 

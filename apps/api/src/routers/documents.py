@@ -4,7 +4,7 @@ from typing import Any, cast
 
 from ..core import document_repository
 from ..core.file_storage import delete_ocr_artifact, load_ocr_artifact
-from ..services.ingestion.constants import DEFAULT_TENANT_ID
+from ..core.auth import CurrentTenant
 from ..services.ingestion.worker import ingest_uploaded_document
 
 
@@ -54,7 +54,7 @@ def _validate_file(filename: str, size_bytes: int, content_type: str) -> None:
     raise HTTPException(status_code=400, detail="Invalid filename")
 
 
-async def upload_document(file: Any = File(...)) -> dict[str, object]:
+async def upload_document(tenant: CurrentTenant, file: Any = File(...)) -> dict[str, object]:
   read_fn = getattr(file, "read", None)
   if read_fn is None or not callable(read_fn):
     raise HTTPException(status_code=400, detail="File payload is missing")
@@ -62,20 +62,22 @@ async def upload_document(file: Any = File(...)) -> dict[str, object]:
   content = await cast(Any, read_fn)()
   filename, size_bytes, content_type = _get_file_metadata(file, content)
   _validate_file(filename, size_bytes, content_type)
-  return await run_in_threadpool(ingest_uploaded_document, filename, size_bytes, content_type, content)
+  return await run_in_threadpool(
+    ingest_uploaded_document, filename, size_bytes, content_type, content, tenant.tenant_id
+  )
 
 
-def list_documents() -> dict[str, list[dict[str, Any]]]:
+def list_documents(tenant: CurrentTenant) -> dict[str, list[dict[str, Any]]]:
   return {
     "items": [
       document_repository.to_dict(item)
-      for item in document_repository.list_documents(DEFAULT_TENANT_ID)
+      for item in document_repository.list_documents(tenant.tenant_id)
     ],
   }
 
 
-def get_document(document_id: str) -> dict[str, Any]:
-  stored = document_repository.get_document(document_id, DEFAULT_TENANT_ID)
+def get_document(document_id: str, tenant: CurrentTenant) -> dict[str, Any]:
+  stored = document_repository.get_document(document_id, tenant.tenant_id)
   if stored is None:
     raise HTTPException(status_code=404, detail="Document not found")
   return {
@@ -83,8 +85,8 @@ def get_document(document_id: str) -> dict[str, Any]:
   }
 
 
-def get_document_status(document_id: str) -> dict[str, str]:
-  stored = document_repository.get_document(document_id, DEFAULT_TENANT_ID)
+def get_document_status(document_id: str, tenant: CurrentTenant) -> dict[str, str]:
+  stored = document_repository.get_document(document_id, tenant.tenant_id)
   if stored is None:
     raise HTTPException(status_code=404, detail="Document not found")
   return {
@@ -93,8 +95,8 @@ def get_document_status(document_id: str) -> dict[str, str]:
   }
 
 
-def delete_document(document_id: str) -> dict[str, str]:
-  deleted = document_repository.delete_document(document_id, DEFAULT_TENANT_ID)
+def delete_document(document_id: str, tenant: CurrentTenant) -> dict[str, str]:
+  deleted = document_repository.delete_document(document_id, tenant.tenant_id)
   if not deleted:
     raise HTTPException(status_code=404, detail="Document not found")
   _ = delete_ocr_artifact(document_id)
@@ -104,8 +106,8 @@ def delete_document(document_id: str) -> dict[str, str]:
   }
 
 
-def get_document_requirements(document_id: str) -> dict[str, object]:
-  stored = document_repository.get_document(document_id, DEFAULT_TENANT_ID)
+def get_document_requirements(document_id: str, tenant: CurrentTenant) -> dict[str, object]:
+  stored = document_repository.get_document(document_id, tenant.tenant_id)
   if stored is None:
     raise HTTPException(status_code=404, detail="Document not found")
   requirements = document_repository.list_requirements(document_id)
@@ -115,8 +117,8 @@ def get_document_requirements(document_id: str) -> dict[str, object]:
   }
 
 
-def get_document_ocr_artifact(document_id: str) -> dict[str, object]:
-  stored = document_repository.get_document(document_id, DEFAULT_TENANT_ID)
+def get_document_ocr_artifact(document_id: str, tenant: CurrentTenant) -> dict[str, object]:
+  stored = document_repository.get_document(document_id, tenant.tenant_id)
   if stored is None:
     raise HTTPException(status_code=404, detail="Document not found")
 
