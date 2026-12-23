@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { useTenders } from "@/hooks/use-tender";
+import { formatCalendarDay } from "@/lib/tender/facts";
 import { getCompanyProfile } from "@/lib/api/company";
 import { isProcessing } from "@/lib/api/normalize";
 import { cn, formatDate, getStatusLabel, getStatusVariant } from "@/lib/utils";
@@ -115,7 +116,7 @@ function TenderRow({ tender }: { tender: Tender }) {
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-ink group-hover:text-brand">{tender.filename}</p>
             <p className="text-xs text-ink-3">
-              {tender.metadata?.submission_date ? `Deadline ${tender.metadata.submission_date}` : `Added ${formatDate(tender.created_at)}`}
+              {tender.metadata?.submission_date ? `Deadline ${formatCalendarDay(tender.metadata.submission_date)}` : `Added ${formatDate(tender.created_at)}`}
             </p>
           </div>
         </div>

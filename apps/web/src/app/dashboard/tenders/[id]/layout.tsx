@@ -8,6 +8,7 @@ import { StageTrack } from "@/components/tender/stage-track";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTender } from "@/hooks/use-tender";
+import { formatCalendarDay } from "@/lib/tender/facts";
 import { cn, getStatusLabel, getStatusVariant } from "@/lib/utils";
 
 const TABS = [
@@ -48,7 +49,7 @@ export default function TenderWorkspaceLayout({
               <Skeleton className="h-9 w-80" />
             )}
             {tender?.metadata?.submission_date && (
-              <p className="mt-1 text-sm text-ink-3">Submission deadline {tender.metadata.submission_date}</p>
+              <p className="mt-1 text-sm text-ink-3">Submission deadline {formatCalendarDay(tender.metadata.submission_date)}</p>
             )}
           </div>
           {tender && (

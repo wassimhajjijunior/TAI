@@ -12,6 +12,7 @@ import { useConfirm } from "@/hooks/use-confirm";
 import { useTenders } from "@/hooks/use-tender";
 import { deleteTender } from "@/lib/api/tenders";
 import { isProcessing } from "@/lib/api/normalize";
+import { formatCalendarDay } from "@/lib/tender/facts";
 import { formatBytes, formatDate, getStatusLabel, getStatusVariant } from "@/lib/utils";
 import type { Tender } from "@/types";
 
@@ -106,7 +107,7 @@ export default function TendersPage() {
                         {getStatusLabel(tender.status)}
                       </Badge>
                     </td>
-                    <td className="p-4 text-sm text-ink-2">{tender.metadata?.submission_date || "-"}</td>
+                    <td className="p-4 text-sm text-ink-2">{tender.metadata?.submission_date ? formatCalendarDay(tender.metadata.submission_date) : "-"}</td>
                     <td className="p-4 text-sm text-ink-2">{tender.file_size ? formatBytes(tender.file_size) : "-"}</td>
                     <td className="p-4 text-sm text-ink-2">{formatDate(tender.created_at)}</td>
                     <td className="p-4 text-right whitespace-nowrap">
